@@ -2,6 +2,12 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Marker checked by the inline recovery script in layout.tsx: if this isn't
+   set after load, the stylesheet failed and the page reloads itself. */
+:root {
+  --jc-css-ok: 1;
+}
+
 @font-face {
   font-family: 'JimCasual';
   src: url('../fonts/JimCasual-06.woff2') format('woff2'),

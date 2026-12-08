@@ -3,6 +3,7 @@ import { Inter, Chakra_Petch } from 'next/font/google'
 import './globals.css'
 import { Providers } from '@/components/providers'
 import { ClipboardBoard } from '@/components/clipboard-board'
+import { resumeRecoveryScript } from '@/lib/resume-recovery-script'
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' })
 const chakraPetch = Chakra_Petch({ 
@@ -44,7 +45,7 @@ export default function RootLayout({
         <meta name="apple-mobile-web-app-status-bar-style" content="default" />
         <meta name="apple-mobile-web-app-title" content="Jim's Clipboard" />
         <meta name="theme-color" content="#000000" />
-        <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+        <script dangerouslySetInnerHTML={{ __html: resumeRecoveryScript }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="" />
         <link href="https://fonts.googleapis.com/css2?family=Chakra+Petch:wght@400;700&display=swap" rel="stylesheet" />

@@ -1,21 +1,16 @@
 'use client'
 
-import { Fragment, useState, useEffect } from 'react'
-import { doc, getDoc, collection, getDocs } from 'firebase/firestore'
-import { db } from '@/lib/firebase'
-import { format } from 'date-fns'
-import { espnApi } from '@/lib/espn-api'
-import { dateHelpers, getSeasonAndWeek, isWeekComplete, normalizeRoundName, getRoundDisplayName, getWeekKey } from '@/utils/date-helpers'
-import { isHiddenUser } from '@/utils/hidden-user'
-import { getFinishedWeekStats, FinishedWeekUserStat } from '@/lib/finished-week-stats'
-import { getTeamByAbbreviation, getTeamLogo, getTeamBackgroundAndLogo } from '@/utils/team-utils'
-import { Team } from '@/types/nfl'
+import { Fragment, useState, useEffect, useRef, useCallback } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { getTeamLogo, getTeamBackgroundAndLogo } from '@/utils/team-utils'
 import { notoEmoji } from '@/utils/noto-emoji'
 import { loadTeamColorMappings } from '@/store/team-color-mapping-store'
-import { tmdbApi } from '@/lib/tmdb-api'
-import { PHIL_USER, isPhil } from '@/utils/phil-user'
 import { useCurrentWeek } from '@/hooks/use-current-week'
-import { getActiveSuperBowlSeasonYear, getSuperBowlPickForSeason } from '@/utils/super-bowl-picks'
+import {
+  moviePostersQuery,
+  prefetchUserStats,
+  userStatsQuery,
+} from '@/lib/user-stats-queries'
 
 
 interface UserStatsModalProps {
@@ -23,119 +18,48 @@ interface UserStatsModalProps {
   onClose: () => void
   userId: string
   userName: string
+  /** Everyone in the viewer's People tab order; prev/next stop at either end (no wrap-around). */
+  people?: Array<{ id: string; name: string }>
+  onNavigate?: (user: { id: string; name: string }) => void
 }
 
-interface ProcessedMovie {
-  title: string
-  position: number
-  tmdbId?: number
-  posterPath?: string
-}
+/** Prev/next animation timing: `slide` below lg, `carousel` (peek cards move into place) at lg+. */
+const SLIDE_MS = 220
+const CAROUSEL_MS = 380
+const SWIPE_THRESHOLD_PX = 60
+const EASE_IN_OUT = 'cubic-bezier(0.4, 0, 0.2, 1)'
+const NEUTRAL_100 = '#f5f5f5'
 
-interface UserStats {
-  overall: {
-    correct: number
-    total: number
-    percentage: number
-  }
-  weekly: Array<{
-    week: string
-    correct: number
-    total: number
-    percentage: number
-    isTopScore: boolean
-  }>
-  movies: string[]
-  moviePositions: number[]
-  movieData?: Array<{
-    title: string
-    tmdbId?: number
-    posterPath?: string
-  }>
-}
+// out → (slide) in-start → in → idle, or out → (carousel) settle → idle
+type SlidePhase = 'idle' | 'out' | 'in-start' | 'in' | 'settle'
 
-/** Users who appear on leaderboards: have a display name and aren't hidden. */
-async function fetchEligibleUserIds(): Promise<Set<string>> {
-  if (!db) return new Set()
-  const usersSnap = await getDocs(collection(db, 'users'))
-  return new Set(
-    usersSnap.docs
-      .filter((d) => d.data().displayName && !isHiddenUser(d.data()))
-      .map((d) => d.id)
-  )
-}
-
-/**
- * Season rank by total correct picks, tie-aware (same rule as the Stats page),
- * using the same weeks this modal counts: this season's past regular and
- * postseason weeks, plus the current week once all its games are final.
- * Returns null when the user isn't ranked.
- */
-async function fetchOverallRank(
-  userId: string,
-  season: number,
-  currentWeekId: string | null,
-  eligiblePromise: Promise<Set<string>>,
-  livePromise: Promise<FinishedWeekUserStat[] | null>
-): Promise<number | null> {
-  if (!db) return null
-  const [eligible, recapsSnap, liveStats] = await Promise.all([
-    eligiblePromise,
-    getDocs(collection(db, 'weekRecaps')),
-    livePromise,
-  ])
-
-  // Keep one recap per week (legacy duplicates like week-01 vs week-1).
-  const recapByWeek = new Map<string, any[]>()
-  recapsSnap.docs.forEach((d) => {
-    const [seasonStr, weekStr = ''] = d.id.split('_')
-    if (parseInt(seasonStr, 10) !== season) return
-    if (d.id === currentWeekId) return
-    if (weekStr.startsWith('preseason-') || weekStr.startsWith('pro-bowl')) return
-    let key = d.id
-    if (weekStr.startsWith('week-')) {
-      const n = parseInt(weekStr.replace('week-', ''), 10)
-      if (Number.isNaN(n) || n < 1 || n > 18) return
-      key = `${season}_week-${n}`
-    }
-    const userStats: any[] = d.data().userStats || []
-    const existing = recapByWeek.get(key)
-    if (!existing || userStats.length > existing.length) recapByWeek.set(key, userStats)
-  })
-
-  if (currentWeekId && liveStats) recapByWeek.set(currentWeekId, liveStats)
-
-  const totals = new Map<string, number>()
-  recapByWeek.forEach((userStats) => {
-    userStats.forEach((stat) => {
-      if (!eligible.has(stat.userId)) return
-      totals.set(stat.userId, (totals.get(stat.userId) || 0) + (stat.correct || 0))
-    })
-  })
-  const mine = totals.get(userId)
-  if (mine === undefined) return null
-  let better = 0
-  totals.forEach((correct) => {
-    if (correct > mine) better++
-  })
-  return better + 1
-}
-
-interface MoviePoster {
-  title: string
-  posterUrl: string
-  position: number
-}
-
-export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsModalProps) {
-  const [stats, setStats] = useState<UserStats | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [superBowlTeam, setSuperBowlTeam] = useState<Team | null>(null)
+export function UserStatsModal({
+  isOpen,
+  onClose,
+  userId,
+  userName,
+  people = [],
+  onNavigate,
+}: UserStatsModalProps) {
   const [mappingsLoaded, setMappingsLoaded] = useState(false)
-  const [moviePosters, setMoviePosters] = useState<MoviePoster[]>([])
-  const [postersLoading, setPostersLoading] = useState(false)
-  const [overallRank, setOverallRank] = useState<number | null>(null)
-  const { currentWeek: apiCurrentWeek, weekInfo } = useCurrentWeek()
+  const { weekInfo } = useCurrentWeek()
+  const queryClient = useQueryClient()
+
+  // Shared season data is cached across users, so later modals and prev/next are instant.
+  const statsQuery = useQuery({
+    ...userStatsQuery(queryClient, userId, weekInfo),
+    enabled: isOpen && !!userId && !!weekInfo,
+  })
+  const stats = statsQuery.data?.stats ?? null
+  const superBowlTeam = statsQuery.data?.superBowlTeam ?? null
+  const overallRank = statsQuery.data?.overallRank ?? null
+  const loading = statsQuery.isPending
+  const postersQuery = useQuery({
+    ...moviePostersQuery(userId, stats),
+    enabled: !!stats && stats.movies.length > 0,
+  })
+  const moviePosters = postersQuery.data ?? []
+  const postersLoading = postersQuery.isPending
 
   useEffect(() => {
     if (!isOpen) return
@@ -168,513 +92,122 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
     }
   }, [isOpen])
 
-  useEffect(() => {
-    if (isOpen && userId && weekInfo) {
-      setOverallRank(null)
-      const currentWeekId = `${weekInfo.season}_${getWeekKey(weekInfo.weekType, weekInfo.week, weekInfo.label)}`
-      const countsInStats = weekInfo.weekType === 'regular' || weekInfo.weekType === 'postseason'
-      const eligiblePromise = fetchEligibleUserIds().catch(() => new Set<string>())
-      // Current week's scores once every game is final (null until then).
-      const livePromise: Promise<FinishedWeekUserStat[] | null> = countsInStats
-        ? eligiblePromise
-            .then((eligible) =>
-              getFinishedWeekStats(
-                currentWeekId,
-                weekInfo.startDate,
-                weekInfo.endDate,
-                Array.from(new Set([...Array.from(eligible), userId]))
-              )
-            )
-            .catch((err) => {
-              console.error('Error loading finished current week:', err)
-              return null
-            })
-        : Promise.resolve(null)
-      let cancelled = false
-      fetchUserStats(currentWeekId, livePromise)
-      fetchOverallRank(userId, weekInfo.season, currentWeekId, eligiblePromise, livePromise)
-        .then((rank) => { if (!cancelled) setOverallRank(rank) })
-        .catch((err) => console.error('Error fetching overall rank:', err))
-      return () => { cancelled = true }
-    }
-  }, [isOpen, userId, weekInfo])
 
   useEffect(() => {
     loadTeamColorMappings().then(() => setMappingsLoaded(true))
   }, [])
 
-  // Fetch movie posters when stats change
+  // ---- Prev/next navigation (buttons, keyboard, swipe, peeking cards) ----
+  const peopleIndex = people.findIndex((p) => p.id === userId)
+  const personAt = (offset: number) => {
+    const i = peopleIndex + offset
+    return peopleIndex >= 0 && i >= 0 && i < people.length ? people[i] : null
+  }
+  const prevUser = personAt(-1)
+  const nextUser = personAt(1)
+  const prevUser2 = personAt(-2)
+  const nextUser2 = personAt(2)
+
+  // Once this person is showing, warm the cache for whoever's either side.
+  const statsLoaded = statsQuery.isSuccess
   useEffect(() => {
-    if (stats?.movies && stats.movies.length > 0) {
-      fetchMoviePosters()
-    }
-  }, [stats?.movies])
+    if (!isOpen || !weekInfo || !statsLoaded) return
+    if (prevUser) prefetchUserStats(queryClient, prevUser.id, weekInfo)
+    if (nextUser) prefetchUserStats(queryClient, nextUser.id, weekInfo)
+  }, [isOpen, weekInfo, statsLoaded, prevUser?.id, nextUser?.id, queryClient]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const fetchMoviePosters = async () => {
-    if (!stats?.movies) return
+  const [slidePhase, setSlidePhase] = useState<SlidePhase>('idle')
+  const [slideMode, setSlideMode] = useState<'slide' | 'carousel'>('slide')
+  const [slideDir, setSlideDir] = useState<1 | -1>(1) // 1 = next: content exits left, enters from right
+  const [dragX, setDragX] = useState(0)
+  const [dragging, setDragging] = useState(false)
+  const panelRef = useRef<HTMLDivElement>(null)
+  const touchRef = useRef<{ x: number; y: number; t: number; axis: 'x' | 'y' | null } | null>(null)
+  const slideTimeoutRef = useRef<number>()
 
-    setPostersLoading(true)
-    const posters: MoviePoster[] = []
+  const navigate = useCallback(
+    (dir: 1 | -1) => {
+      const target = dir === 1 ? nextUser : prevUser
+      if (!target || !onNavigate || slidePhase !== 'idle') return
+      const carousel = window.matchMedia('(min-width: 1024px)').matches
+      setSlideMode(carousel ? 'carousel' : 'slide')
+      setSlideDir(dir)
+      setSlidePhase('out')
+      slideTimeoutRef.current = window.setTimeout(() => {
+        onNavigate(target)
+        setDragX(0)
+        // Carousel: the moved cards now look exactly like the rest layout, so snap back without animating.
+        setSlidePhase(carousel ? 'settle' : 'in-start')
+      }, carousel ? CAROUSEL_MS : SLIDE_MS)
+    },
+    [nextUser, prevUser, onNavigate, slidePhase]
+  )
 
-
-    for (let i = 0; i < stats.movies.length; i++) {
-      const movieTitle = stats.movies[i]
-      if (!movieTitle.trim()) continue
-
-      try {
-        // Check if we have stored movie data with tmdbId
-        const movieData = stats.movieData?.find(md => md.title === movieTitle)
-        if (movieData && movieData.tmdbId) {
-          // Use stored poster path if available
-          if (movieData.posterPath) {
-            const posterUrl = tmdbApi.getPosterUrl(movieData.posterPath, 'w342')
-            posters.push({
-              title: movieTitle,
-              posterUrl,
-              position: stats.moviePositions[i]
-            })
-            continue
-          }
-
-          // If no stored poster path, fetch movie details by ID
-          try {
-            const movieDetails = await tmdbApi.getMovieDetails(movieData.tmdbId)
-            if (movieDetails) {
-              const posterUrl = tmdbApi.getPosterUrl(movieDetails.poster_path || null, 'w342')
-              posters.push({
-                title: movieTitle,
-                posterUrl,
-                position: stats.moviePositions[i]
-              })
-              continue
-            }
-          } catch (error) {
-            // Fall back to search
-          }
-        }
-
-        // Fallback to search if no stored data or failed to fetch details
-        const searchResults = await tmdbApi.searchMovies(movieTitle, 1)
-
-        if (searchResults.length > 0) {
-          // Try to find an exact match first
-          let selectedMovie = searchResults.find(movie =>
-            movie.title.toLowerCase() === movieTitle.toLowerCase()
-          )
-
-          // If no exact match, try partial match
-          if (!selectedMovie) {
-            selectedMovie = searchResults.find(movie =>
-              movie.title.toLowerCase().includes(movieTitle.toLowerCase()) ||
-              movieTitle.toLowerCase().includes(movie.title.toLowerCase())
-            )
-          }
-
-          // If still no match, use the first result
-          if (!selectedMovie) {
-            selectedMovie = searchResults[0]
-          }
-
-          const posterUrl = tmdbApi.getPosterUrl(selectedMovie.poster_path || null, 'w342')
-          posters.push({
-            title: movieTitle,
-            posterUrl,
-            position: stats.moviePositions[i]
-          })
-        } else {
-          // Use placeholder if no poster found
-          posters.push({
-            title: movieTitle,
-            posterUrl: '', // Use empty string to indicate placeholder
-            position: stats.moviePositions[i]
-          })
-        }
-      } catch (error) {
-        console.error(`[TMDB] Error fetching poster for '${movieTitle}':`, error)
-        // Use placeholder on error
-        posters.push({
-          title: movieTitle,
-          posterUrl: '', // Use empty string to indicate placeholder
-          position: stats.moviePositions[i]
-        })
+  // After swapping users: slide parks the new panel off-screen then slides it in;
+  // carousel holds one frame with transitions off so nothing animates back.
+  useEffect(() => {
+    if (slidePhase === 'in-start' || slidePhase === 'settle') {
+      if (panelRef.current) panelRef.current.scrollTop = 0
+      const nextPhase: SlidePhase = slidePhase === 'in-start' ? 'in' : 'idle'
+      let raf2 = 0
+      const raf1 = requestAnimationFrame(() => {
+        raf2 = requestAnimationFrame(() => setSlidePhase(nextPhase))
+      })
+      return () => {
+        cancelAnimationFrame(raf1)
+        cancelAnimationFrame(raf2)
       }
     }
+    if (slidePhase === 'in') {
+      slideTimeoutRef.current = window.setTimeout(() => setSlidePhase('idle'), SLIDE_MS)
+    }
+  }, [slidePhase])
 
-    setMoviePosters(posters)
-    setPostersLoading(false)
+  useEffect(() => () => window.clearTimeout(slideTimeoutRef.current), [])
+
+  useEffect(() => {
+    if (!isOpen) return
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') navigate(-1)
+      else if (e.key === 'ArrowRight') navigate(1)
+      else if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isOpen, navigate, onClose])
+
+  const handleTouchStart = (e: React.TouchEvent) => {
+    if (slidePhase !== 'idle' || e.touches.length !== 1) return
+    const t = e.touches[0]
+    touchRef.current = { x: t.clientX, y: t.clientY, t: Date.now(), axis: null }
   }
 
-  const fetchUserStats = async (
-    currentWeekId: string,
-    livePromise: Promise<FinishedWeekUserStat[] | null>
-  ) => {
-    setLoading(true)
-
-    try {
-      // Check if Firebase is initialized
-      if (!db) {
-        console.warn('❌ Firebase not initialized, cannot fetch user stats')
-        setStats(null)
-        return
-      }
-
-      // Fetch user data for movies and super bowl pick
-      
-      let userData: any = {}
-      let movies: any[] = []
-      let superBowlPick: string = ''
-      
-      const sbSeason = getActiveSuperBowlSeasonYear(weekInfo?.season)
-      // Check if this is Phil (hardcoded user)
-      if (isPhil(userId)) {
-        userData = PHIL_USER
-        movies = userData.moviePicks || []
-        superBowlPick = getSuperBowlPickForSeason(userData, sbSeason)
-      } else {
-        // Regular user - fetch from Firebase
-        const userDoc = await getDoc(doc(db, 'users', userId))
-        userData = userDoc.exists() ? userDoc.data() : {}
-        movies = userData.moviePicks || []
-        superBowlPick = getSuperBowlPickForSeason(userData, sbSeason)
-      }
-
-      // Process movies - handle both old format (string[]) and new format (object[])
-      const processedMovies: ProcessedMovie[] = movies.map((movie: any, index: number) => {
-        if (typeof movie === 'string') {
-          // Old format - just a string
-          return { title: movie.trim(), position: index + 1 }
-        } else if (movie && typeof movie === 'object') {
-          // New format - object with title, tmdbId, posterPath
-          return {
-            title: movie.title?.trim() || '',
-            position: index + 1,
-            tmdbId: movie.tmdbId,
-            posterPath: movie.posterPath
-          }
-        } else {
-          // Invalid format
-          return { title: '', position: index + 1 }
-        }
-      }).filter((item: ProcessedMovie) => item.title !== '')
-
-      // Fetch super bowl team data if user has a pick
-      if (superBowlPick) {
-        try {
-          const team = await getTeamByAbbreviation(superBowlPick)
-          setSuperBowlTeam(team)
-        } catch (error) {
-          console.error('❌ Error fetching super bowl team:', error)
-          setSuperBowlTeam(null)
-        }
-      } else {
-        setSuperBowlTeam(null)
-      }
-
-      // Fetch all picks for this user
-      // ⚠️ CRITICAL: We ONLY READ user picks here - NEVER modify them
-      // User picks are sacred and must never be changed by automated processes
-      let picksSnapshot: any
-      
-      // All users (including Phil) - fetch from Firebase
-      // READ ONLY - getDocs is read-only, never use setDoc/updateDoc/deleteDoc on picks
-      const picksCollection = collection(db, 'users', userId, 'picks')
-      picksSnapshot = await getDocs(picksCollection)
-
-      const weeklyStats: Record<string, { correct: number; total: number; isTopScore: boolean }> = {}
-      let overallCorrect = 0
-      let overallTotal = 0
-
-      // Process each week's picks and fetch pre-calculated recap data
-      for (const pickDoc of picksSnapshot.docs) {
-        const weekData = pickDoc.data()
-        const weekId = pickDoc.id // Format: "2024_week-1"
-
-        let weekCorrect = 0
-        let weekTotal = 0
-        let isTopScore = false
-        let isWeekFinished = false
-
-        // Get week dates for fetching games to check if week is complete
-        const [season, weekStr] = weekId.split('_')
-        if (parseInt(season) !== weekInfo?.season) continue
-        if (weekStr.startsWith('preseason-')) continue
-        let weekNumber: number
-        let weekType: 'preseason' | 'regular' | 'postseason' | 'pro-bowl' = 'regular'
-        let weekLabel: string | undefined = undefined
-        
-        // Handle regular weeks (week-X), preseason (preseason-X), pro bowl (pro-bowl-X — excluded from stats), and postseason
-        if (weekStr.startsWith('week-')) {
-          weekNumber = parseInt(weekStr.replace('week-', ''))
-          weekType = 'regular'
-        } else if (weekStr.startsWith('preseason-')) {
-          weekNumber = parseInt(weekStr.replace('preseason-', ''))
-          weekType = 'preseason'
-        } else if (weekStr.startsWith('pro-bowl-')) {
-          // Pro bowl is inconsequential for records; skip from user stats
-          continue
-        } else {
-          // Check for postseason weeks (e.g., "wild-card", "divisional", "conference", "super-bowl")
-          // These are stored with hyphens, so convert to spaces for normalization
-          if (weekStr.includes('wild-card') || weekStr.includes('divisional') || weekStr.includes('conference') || weekStr.includes('super-bowl')) {
-            weekType = 'postseason'
-            // Convert "wild-card" -> "wild card" and normalize
-            const weekStrWithSpaces = weekStr.replace(/-/g, ' ')
-            weekLabel = normalizeRoundName(weekStrWithSpaces)
-            console.log(`🏈 Postseason week detected: ${weekId}, label: "${weekLabel}", weekStr: "${weekStr}"`)
-            // For postseason, we need to get the week number from the API
-            // We'll fetch it when we get week info
-            weekNumber = 0 // Will be set when we fetch week info
-          } else {
-            // Unknown format - try to parse as integer
-            weekNumber = parseInt(weekStr) || 0
-            if (weekNumber === 0) {
-              console.warn(`⚠️ Unknown week format: ${weekStr}, skipping week ${weekId}`)
-              continue
-            }
-          }
-        }
-
-        // Check if this is the current week
-        // For postseason, we need to compare weekType, season, week number, AND label
-        let isCurrentWeek = false
-        if (weekInfo) {
-          const seasonMatch = parseInt(season) === weekInfo.season
-          const typeMatch = weekType === weekInfo.weekType
-          
-          if (seasonMatch && typeMatch) {
-            if (weekType === 'postseason' && weekLabel && weekInfo.label) {
-              // Both labels are already normalized, so compare directly
-              const weekLabelNormalized = normalizeRoundName(weekLabel)
-              const currentLabelNormalized = normalizeRoundName(weekInfo.label)
-              isCurrentWeek = weekLabelNormalized === currentLabelNormalized
-              if (weekType === 'postseason') {
-                console.log(`🏈 Comparing postseason weeks: "${weekLabelNormalized}" === "${currentLabelNormalized}"? ${isCurrentWeek}`)
-              }
-            } else if (weekType !== 'postseason') {
-              isCurrentWeek = weekNumber === weekInfo.week
-            }
-          }
-        }
-
-        // Simple rule: if it's the current week, skip it entirely
-        if (isCurrentWeek) {
-          continue
-        } else {
-          // Past weeks are considered finished
-          isWeekFinished = true
-        }
-
-        // Only process stats for completed weeks
-        // This ensures the current week is excluded from stats until all games are finished
-        if (!isWeekFinished) {
-          continue
-        }
-
-        // Try to get pre-calculated recap data first
-        try {
-          const weekRecapDoc = await getDoc(doc(db, 'weekRecaps', weekId))
-          if (weekRecapDoc.exists()) {
-            const recapData = weekRecapDoc.data()
-            const userRecap = recapData.userStats?.find((stat: any) => stat.userId === userId)
-            if (userRecap) {
-              weekCorrect = userRecap.correct
-              weekTotal = userRecap.total
-              isTopScore = userRecap.isTopScore
-              console.log(`✅ Found pre-calculated recap for week ${weekId}, user ${userId}: ${weekCorrect}/${weekTotal}`)
-            } else {
-              console.warn(`⚠️ Week recap exists for ${weekId} but user ${userId} not found in stats, falling back to manual calculation`)
-            }
-          } else {
-            console.warn(`⚠️ No week recap found for ${weekId}, falling back to manual calculation`)
-          }
-        } catch (error) {
-          console.warn(`⚠️ Could not fetch pre-calculated recap for week ${weekId}, falling back to manual calculation:`, error)
-        }
-
-        // If no pre-calculated data, fall back to manual calculation
-        if (weekTotal === 0) {
-          // Use ESPN API to get actual week dates
-          let weekInfo: { startDate: Date; endDate: Date } | null = null
-          try {
-            // For regular/postseason weeks, use getAllAvailableWeeks
-            // For preseason, we need to use getWeekInfo directly
-            if (weekType === 'preseason') {
-              const weekInfoResult = await espnApi.getWeekInfo(parseInt(season), weekNumber)
-              if (weekInfoResult && weekInfoResult.weekType === 'preseason') {
-                weekInfo = { startDate: weekInfoResult.startDate, endDate: weekInfoResult.endDate }
-              }
-            } else {
-              // Get all available weeks and find the one matching both week number and type
-              const allWeeks = await espnApi.getAllAvailableWeeks(parseInt(season))
-              let matchingWeek
-              
-              if (weekType === 'postseason' && weekLabel) {
-                // For postseason, match by weekType and label
-                const weekLabelNormalized = normalizeRoundName(weekLabel)
-                console.log(`🔍 Looking for postseason week with label: "${weekLabelNormalized}"`)
-                matchingWeek = allWeeks.find(w => {
-                  if (w.weekType !== weekType || !w.label) return false
-                  const wLabelNormalized = normalizeRoundName(w.label)
-                  const match = wLabelNormalized === weekLabelNormalized
-                  if (match) {
-                    console.log(`✅ Found matching postseason week: ${w.week} (${w.label})`)
-                  }
-                  return match
-                })
-                // If we found a matching postseason week, update weekNumber
-                if (matchingWeek) {
-                  weekNumber = matchingWeek.week
-                  console.log(`📊 Updated weekNumber to ${weekNumber} for postseason week ${weekId}`)
-                } else {
-                  console.warn(`⚠️ Could not find matching postseason week for label "${weekLabelNormalized}"`)
-                }
-              } else {
-                // For regular season, match by week number and type
-                matchingWeek = allWeeks.find(w => w.week === weekNumber && w.weekType === weekType)
-              }
-              
-              if (matchingWeek) {
-                weekInfo = { startDate: matchingWeek.startDate, endDate: matchingWeek.endDate }
-              } else {
-                // Fallback to getWeekInfo (only works for regular season weeks with numeric week numbers)
-                if (weekType !== 'postseason' && weekNumber > 0) {
-                  const weekInfoResult = await espnApi.getWeekInfo(parseInt(season), weekNumber)
-                  if (weekInfoResult && weekInfoResult.weekType === weekType) {
-                    weekInfo = { startDate: weekInfoResult.startDate, endDate: weekInfoResult.endDate }
-                  }
-                }
-              }
-            }
-          } catch (error) {
-            console.error(`❌ Error fetching week info for ${weekId}:`, error)
-          }
-
-          // If we couldn't get week info from API, skip this week
-          if (!weekInfo) {
-            console.warn(`⚠️ Could not get week info for ${weekId} (week ${weekNumber}, type ${weekType}), skipping manual calculation`)
-            continue
-          }
-
-          // Fetch games for this week using the actual week dates
-          let weekGames: any[] = []
-          try {
-            weekGames = await espnApi.getGamesForDateRange(weekInfo.startDate, weekInfo.endDate)
-            console.log(`🎮 Fetched ${weekGames.length} games for week ${weekId} (${weekInfo.startDate.toISOString()} to ${weekInfo.endDate.toISOString()})`)
-          } catch (error) {
-            console.error(`❌ Error fetching games for ${weekId}:`, error)
-            continue
-          }
-
-          // Filter to only finished games (matches dashboard logic)
-          const playedGames = weekGames.filter(g => g.status === 'final' || g.status === 'post')
-          weekTotal = playedGames.length
-
-          // Count correct picks for finished games
-          playedGames.forEach((game) => {
-            const pick = weekData[game.id]?.pickedTeam
-            if (pick) {
-              const homeScore = Number(game.homeScore) || 0
-              const awayScore = Number(game.awayScore) || 0
-              const homeWon = homeScore > awayScore
-              const pickCorrect = (pick === 'home' && homeWon) || (pick === 'away' && !homeWon)
-              if (pickCorrect) {
-                weekCorrect++
-              }
-            }
-          })
-
-          console.log(`📊 Manual calculation for week ${weekId}: ${weekCorrect}/${weekTotal}`)
-
-          // For manual calculation, we can't determine top score without calculating for all users
-          // So we'll set isTopScore to false and let the user know this data might be incomplete
-          isTopScore = false
-        }
-
-        weeklyStats[weekId] = { correct: weekCorrect, total: weekTotal, isTopScore }
-        overallCorrect += weekCorrect
-        overallTotal += weekTotal
-      }
-
-      // The loop above skips the current week; count it once all its games are final.
-      const liveStats = await livePromise
-      const myLive = liveStats?.find((stat) => stat.userId === userId)
-      if (myLive && !weeklyStats[currentWeekId]) {
-        weeklyStats[currentWeekId] = { correct: myLive.correct, total: myLive.total, isTopScore: myLive.isTopScore }
-        overallCorrect += myLive.correct
-        overallTotal += myLive.total
-      }
-
-      // Convert to sorted array format
-      const weeklyArray = Object.entries(weeklyStats)
-        .map(([weekId, stats]) => {
-          // Extract week info from "2024_week-1", "2025_preseason-1", or "2024_wild-card" format
-          const [season, weekStr] = weekId.split('_')
-          let weekLabel: string
-          let sortKey: number
-          
-          if (weekStr.includes('preseason-')) {
-            const weekNumber = weekStr.match(/preseason-(\d+)/)?.[1] || '0'
-            weekLabel = `Preseason ${weekNumber}`
-            sortKey = -parseInt(weekNumber) // Negative for preseason (sorts before regular)
-          } else if (weekStr.includes('pro-bowl')) {
-            // Pro bowl excluded from stats; should not appear in list
-            const weekNumber = weekStr.match(/pro-bowl-(\d+)/)?.[1] || '0'
-            weekLabel = `Week ${weekNumber}`
-            sortKey = -parseInt(weekNumber) - 100
-          } else if (weekStr.includes('wild-card') || weekStr.includes('divisional') || weekStr.includes('conference') || weekStr.includes('super-bowl')) {
-            // Postseason week - use the normalized label
-            const normalized = normalizeRoundName(weekStr.replace(/-/g, ' '))
-            weekLabel = normalized ? normalized.toUpperCase() : weekStr.toUpperCase()
-            // Sort postseason after regular season (use high numbers)
-            // wild-card = 100, divisional = 200, conference = 300, super-bowl = 400
-            if (weekStr.includes('wild-card')) sortKey = 100
-            else if (weekStr.includes('divisional')) sortKey = 200
-            else if (weekStr.includes('conference')) sortKey = 300
-            else if (weekStr.includes('super-bowl')) sortKey = 400
-            else sortKey = 500
-          } else {
-            const weekNumber = weekStr.match(/week-(\d+)/)?.[1] || '0'
-            weekLabel = `Week ${weekNumber}`
-            sortKey = parseInt(weekNumber)
-          }
-          
-          return {
-            week: weekLabel,
-            correct: stats.correct,
-            total: stats.total,
-            percentage: stats.total > 0 ? Math.round((stats.correct / stats.total) * 100) : 0,
-            isTopScore: stats.isTopScore,
-            sortKey
-          }
-        })
-        .sort((a, b) => {
-          // Sort by sortKey (most recent first)
-          return b.sortKey - a.sortKey
-        })
-        .map(({ sortKey, ...rest }) => rest) // Remove sortKey from final output
-
-      const finalStats = {
-        overall: {
-          correct: overallCorrect,
-          total: overallTotal,
-          percentage: overallTotal > 0 ? Math.round((overallCorrect / overallTotal) * 100) : 0
-        },
-        weekly: weeklyArray,
-        movies: processedMovies.map(item => item.title),
-        moviePositions: processedMovies.map(item => item.position),
-        movieData: processedMovies.map(item => ({
-          title: item.title,
-          tmdbId: item.tmdbId,
-          posterPath: item.posterPath
-        }))
-      }
-
-      setStats(finalStats)
-    } catch (error) {
-      console.error('❌ Error fetching user stats:', error)
-    } finally {
-      setLoading(false)
+  const handleTouchMove = (e: React.TouchEvent) => {
+    const start = touchRef.current
+    if (!start) return
+    const t = e.touches[0]
+    const dx = t.clientX - start.x
+    const dy = t.clientY - start.y
+    if (!start.axis) {
+      if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+      start.axis = Math.abs(dx) > Math.abs(dy) ? 'x' : 'y'
     }
+    if (start.axis !== 'x') return
+    setDragging(true)
+    // Rubber-band when there's nobody further in that direction.
+    const blocked = (dx > 0 && !prevUser) || (dx < 0 && !nextUser)
+    setDragX(blocked ? dx * 0.25 : dx)
+  }
+
+  const handleTouchEnd = () => {
+    const start = touchRef.current
+    touchRef.current = null
+    if (!start || start.axis !== 'x') return
+    setDragging(false)
+    const isFlick = Date.now() - start.t < 250 && Math.abs(dragX) > 30
+    if ((dragX < -SWIPE_THRESHOLD_PX || (isFlick && dragX < 0)) && nextUser) navigate(1)
+    else if ((dragX > SWIPE_THRESHOLD_PX || (isFlick && dragX > 0)) && prevUser) navigate(-1)
+    else setDragX(0)
   }
 
   if (!isOpen || !mappingsLoaded || !weekInfo) return null
@@ -685,12 +218,110 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
     }
   }
 
+  const carouselOut = slideMode === 'carousel' && slidePhase === 'out'
+  const transitionsOff = dragging || slidePhase === 'in-start' || slidePhase === 'settle'
+  const carouselTransition = transitionsOff
+    ? 'none'
+    : ['transform', 'height', 'background-color'].map((prop) => `${prop} ${CAROUSEL_MS}ms ${EASE_IN_OUT}`).join(', ')
+
+  let panelTransform = `translateX(${dragX}px)`
+  if (carouselOut) {
+    // Shrink into the peek slot on the side we're leaving.
+    panelTransform = slideDir === 1 ? 'translateX(calc(8rem - 50vw - 50%))' : 'translateX(calc(50vw + 50% - 8rem))'
+  } else if (slidePhase === 'out') {
+    panelTransform = `translateX(${-slideDir * 100}vw)`
+  } else if (slidePhase === 'in-start') {
+    panelTransform = `translateX(${slideDir * 100}vw)`
+  }
+  const panelTransition = transitionsOff
+    ? 'none'
+    : carouselOut
+      ? carouselTransition
+      : `transform ${SLIDE_MS}ms ${slidePhase === 'out' ? 'cubic-bezier(0.4, 0, 1, 1)' : 'cubic-bezier(0, 0, 0.2, 1)'}`
+
+  // Peek cards (lg+). Each has a rest pose and, while the carousel moves, a target pose per direction.
+  const PEEK_LEFT = 'translate(calc(-100% + 8rem), -50%)'
+  const PEEK_RIGHT = 'translate(calc(100% - 8rem), -50%)'
+  const OFF_LEFT = 'translate(-100%, -50%)'
+  const OFF_RIGHT = 'translate(100%, -50%)'
+  const peekCard = (
+    key: string,
+    side: 'left' | 'right',
+    rest: string,
+    moving: { dir: 1 | -1; transform: string; toCenter?: boolean }[],
+    onClick?: () => void,
+    label?: string
+  ) => {
+    const move = carouselOut ? moving.find((m) => m.dir === slideDir) : undefined
+    const style: React.CSSProperties = {
+      transform: move?.transform ?? rest,
+      transition: carouselTransition,
+      // Grows into the full modal as it reaches the center.
+      ...(move?.toCenter ? { height: 'calc(100% - 1rem)', backgroundColor: NEUTRAL_100 } : {}),
+    }
+    const className = `absolute ${side === 'left' ? 'left-0' : 'right-0'} top-1/2 hidden lg:block h-[50vh] w-[42rem] bg-white`
+    return onClick ? (
+      <button key={key} type="button" aria-label={label} onClick={onClick} className={className} style={style} />
+    ) : (
+      <div key={key} aria-hidden className={`pointer-events-none ${className}`} style={style} />
+    )
+  }
+
   return (
     <div
-      className="fixed inset-0 z-[70] flex items-center justify-center overscroll-none bg-black/50 p-2"
+      className="fixed inset-0 z-[70] flex items-center justify-center overflow-hidden overscroll-none bg-black/50 p-2"
       onClick={handleBackdropClick}
     >
-      <div className="bg-neutral-100 max-w-2xl w-full h-full overflow-y-auto overscroll-contain">
+      {/* Incoming cards wait just off-screen and slide into the peek slot */}
+      {prevUser2 && peekCard('prev2', 'left', OFF_LEFT, [{ dir: -1, transform: PEEK_LEFT }])}
+      {nextUser2 && peekCard('next2', 'right', OFF_RIGHT, [{ dir: 1, transform: PEEK_RIGHT }])}
+
+      {prevUser &&
+        peekCard(
+          'prev',
+          'left',
+          PEEK_LEFT,
+          [
+            { dir: 1, transform: OFF_LEFT },
+            { dir: -1, transform: 'translate(calc(50vw - 50%), -50%)', toCenter: true },
+          ],
+          () => navigate(-1),
+          `Previous: ${prevUser.name}`
+        )}
+      {nextUser &&
+        peekCard(
+          'next',
+          'right',
+          PEEK_RIGHT,
+          [
+            { dir: -1, transform: OFF_RIGHT },
+            { dir: 1, transform: 'translate(calc(-50vw + 50%), -50%)', toCenter: true },
+          ],
+          () => navigate(1),
+          `Next: ${nextUser.name}`
+        )}
+
+      <div
+        ref={panelRef}
+        className={`relative bg-neutral-100 max-w-2xl w-full h-full overscroll-contain ${carouselOut ? 'overflow-hidden' : 'overflow-y-auto'}`}
+        style={{
+          transform: panelTransform,
+          transition: panelTransition,
+          touchAction: 'pan-y',
+          // Shrinks into a blank peek card as it leaves the center.
+          ...(carouselOut ? { height: '50vh', backgroundColor: '#ffffff' } : {}),
+        }}
+        onTouchStart={handleTouchStart}
+        onTouchMove={handleTouchMove}
+        onTouchEnd={handleTouchEnd}
+        onTouchCancel={handleTouchEnd}
+      >
+      <div
+        style={{
+          opacity: carouselOut ? 0 : 1,
+          transition: transitionsOff ? 'none' : `opacity ${CAROUSEL_MS / 2}ms ease-out`,
+        }}
+      >
 
         {/* Header */}
         <div className="sticky top-0 z-10 bg-neutral-100 shadow-[0_1px_0_#000000] p-1">
@@ -727,9 +358,30 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
             🔥🔥🔥
             </div> */}
 
+            <div className="flex shrink-0 items-center">
+              <button
+                type="button"
+                onClick={() => navigate(-1)}
+                disabled={!prevUser}
+                aria-label={prevUser ? `Previous: ${prevUser.name}` : 'Previous'}
+                className="xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center disabled:opacity-20 disabled:cursor-default"
+              >
+                <span className="material-symbols-sharp">keyboard_arrow_left</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate(1)}
+                disabled={!nextUser}
+                aria-label={nextUser ? `Next: ${nextUser.name}` : 'Next'}
+                className="xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center disabled:opacity-20 disabled:cursor-default"
+              >
+                <span className="material-symbols-sharp">keyboard_arrow_right</span>
+              </button>
+            </div>
+
             <button
               onClick={onClose}
-              className="xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center"
+              className="shrink-0 xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center"
             >
               <span className="material-symbols-sharp">close</span>
             </button>
@@ -896,6 +548,7 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
           )}
         </div>
       </div>
+      </div>
     </div>
   )
-} 
+}

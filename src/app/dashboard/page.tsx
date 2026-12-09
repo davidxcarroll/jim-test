@@ -689,6 +689,12 @@ function WeeklyMatchesPage() {
     return visibleUsers.map(u => truncateName(toTitleCase(u.displayName || u.id)))
   }, [visibleUsers])
 
+  // People in the viewer's People tab order, for prev/next in the stats modal.
+  const statsPeople = React.useMemo(
+    () => visibleUsers.map((u, i) => ({ id: u.id, name: userDisplayNames[i] })),
+    [visibleUsers, userDisplayNames]
+  )
+
   // Save pick to Firestore
   const handlePick = async (gameId: string, pick: 'home' | 'away', profileId: string) => {
     if (!currentUser || !db) return
@@ -1202,6 +1208,8 @@ function WeeklyMatchesPage() {
           }}
           userId={selectedUser.id}
           userName={selectedUser.name}
+          people={statsPeople}
+          onNavigate={(user) => setSelectedUser(user)}
         />
       )}
 

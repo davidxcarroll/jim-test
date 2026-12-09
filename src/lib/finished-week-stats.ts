@@ -6,6 +6,8 @@ export interface FinishedWeekUserStat {
   correct: number
   total: number
   percentage: number
+  underdogPicks: number
+  underdogCorrect: number
   isTopScore: boolean
 }
 
@@ -42,6 +44,8 @@ export async function getFinishedWeekStats(
       const picks = pickDoc.data() as Record<string, { pickedTeam?: string } | undefined>
       let correct = 0
       let gamesWithPicks = 0
+      let underdogPicks = 0
+      let underdogCorrect = 0
       for (const game of finished) {
         const pick = picks[String(game.id)]?.pickedTeam ?? picks[String(Number(game.id))]?.pickedTeam
         if (pick) gamesWithPicks++
@@ -50,6 +54,12 @@ export async function getFinishedWeekStats(
         const homeWon = homeScore > awayScore
         const pickCorrect = (pick === 'home' && homeWon) || (pick === 'away' && !homeWon)
         if (pick && pickCorrect) correct++
+        const favorite = game.favoriteTeam
+        const underdog = favorite === 'home' ? 'away' : favorite === 'away' ? 'home' : null
+        if (underdog !== null && pick === underdog) {
+          underdogPicks++
+          if (pickCorrect) underdogCorrect++
+        }
       }
       if (gamesWithPicks === 0) return null
       const total = finished.length
@@ -58,6 +68,8 @@ export async function getFinishedWeekStats(
         correct,
         total,
         percentage: total > 0 ? Math.round((correct / total) * 100) : 0,
+        underdogPicks,
+        underdogCorrect,
         isTopScore: false,
       }
     })

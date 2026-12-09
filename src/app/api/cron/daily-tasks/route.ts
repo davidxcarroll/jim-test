@@ -213,6 +213,8 @@ export async function POST(request: NextRequest) {
               const userPicks = userPicksDoc.exists() ? userPicksDoc.data() : {}
               let correct = 0
               let gamesWithPicks = 0
+              let underdogPicks = 0
+              let underdogCorrect = 0
 
               for (const game of finishedGames) {
                 const gameKey = String(game.id)
@@ -223,6 +225,13 @@ export async function POST(request: NextRequest) {
                 const homeWon = homeScore > awayScore
                 const pickCorrect = (pick === 'home' && homeWon) || (pick === 'away' && !homeWon)
                 if (pick && pickCorrect) correct++
+
+                const favorite = game.favoriteTeam
+                const underdog = favorite === 'home' ? 'away' : favorite === 'away' ? 'home' : null
+                if (underdog !== null && pick === underdog) {
+                  underdogPicks++
+                  if (pickCorrect) underdogCorrect++
+                }
               }
 
               const total = finishedGames.length
@@ -232,7 +241,9 @@ export async function POST(request: NextRequest) {
                   userId: user.id,
                   correct,
                   total,
-                  percentage
+                  percentage,
+                  underdogPicks,
+                  underdogCorrect
                 })
               }
             } catch (error) {

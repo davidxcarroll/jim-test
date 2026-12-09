@@ -5,6 +5,7 @@ import { collection, getDocs } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { StatsContent } from '@/components/stats-content'
 import { computeSeasonChampionNames } from '@/utils/season-champions'
+import { clampToAppSeason, isAppSeason } from '@/utils/first-season'
 import { isHiddenUser } from '@/utils/hidden-user'
 import { notoEmoji } from '@/utils/noto-emoji'
 
@@ -86,11 +87,12 @@ export function OffSeasonContent() {
           })
           const seasonsWithSuperBowl = superBowls
             .map((d) => parseInt((d.id || '_').split('_')[0], 10))
-            .filter((n) => !Number.isNaN(n))
-          completedYear =
+            .filter(isAppSeason)
+          completedYear = clampToAppSeason(
             seasonsWithSuperBowl.length > 0
               ? Math.max(...seasonsWithSuperBowl)
               : new Date().getFullYear() - 1
+          )
 
           const users = usersSnap.docs
             .filter((d) => !isHiddenUser(d.data()))
@@ -112,11 +114,11 @@ export function OffSeasonContent() {
           setCompletedSeasonYear(completedYear)
           setChampionNames(champions)
         } else {
-          completedYear = new Date().getFullYear() - 1
+          completedYear = clampToAppSeason(new Date().getFullYear() - 1)
           setCompletedSeasonYear(completedYear)
         }
 
-        const yearToUse = completedYear ?? new Date().getFullYear() - 1
+        const yearToUse = completedYear ?? clampToAppSeason(new Date().getFullYear() - 1)
 
         // Countdown to next season's first preseason week (ESPN), with Aug Thursday fallback
         let nextStart = fallbackNextSeasonStart(yearToUse)
@@ -134,7 +136,7 @@ export function OffSeasonContent() {
         if (!cancelled) setNextSeasonStart(nextStart)
       } catch {
         if (!cancelled) {
-          const year = new Date().getFullYear() - 1
+          const year = clampToAppSeason(new Date().getFullYear() - 1)
           setCompletedSeasonYear(year)
           setNextSeasonStart(fallbackNextSeasonStart(year))
         }

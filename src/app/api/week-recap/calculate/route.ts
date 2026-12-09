@@ -321,7 +321,7 @@ export async function POST(request: NextRequest) {
         matchingIds: matchingCount,
         finishedGameIds: finishedGameIdsList.length,
         note: usersWithPicksCount === 0
-          ? `No users have picks for ${weekId}. Confirm season (e.g. 2024) and that picks were saved for this week.`
+          ? `No users have picks for ${weekId}. Confirm season (e.g. 2025) and that picks were saved for this week.`
           : !anyMatch
             ? 'Picks exist but no API game ID matches a pick key — wrong week/season or ID format.'
             : undefined

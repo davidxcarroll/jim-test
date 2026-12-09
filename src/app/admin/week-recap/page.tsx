@@ -66,7 +66,7 @@ export default function WeekRecapAdminPage() {
 
   const calculateByWeekId = async () => {
     if (!weekIdInput.trim()) {
-      alert('Please enter a week ID (e.g., 2024_week-13)')
+      alert('Please enter a week ID (e.g., 2025_week-13)')
       return
     }
     await calculateWeekRecap(undefined, weekIdInput.trim(), forceRecalc)
@@ -93,13 +93,13 @@ export default function WeekRecapAdminPage() {
 
   const recalculateAllWeeksForSeason = async () => {
     if (!seasonInput.trim()) {
-      alert('Please enter a season year (e.g., 2024)')
+      alert('Please enter a season year (e.g., 2025)')
       return
     }
 
     const season = parseInt(seasonInput.trim())
     if (isNaN(season) || season < 2000 || season > 2100) {
-      alert('Please enter a valid season year (e.g., 2024)')
+      alert('Please enter a valid season year (e.g., 2025)')
       return
     }
 
@@ -200,7 +200,7 @@ export default function WeekRecapAdminPage() {
                 type="text"
                 value={weekIdInput}
                 onChange={(e) => setWeekIdInput(e.target.value)}
-                placeholder="e.g., 2024_week-13"
+                placeholder="e.g., 2025_week-13"
                 className="w-full px-3 py-2 border border-gray-300 rounded"
                 onKeyPress={(e) => {
                   if (e.key === 'Enter') {
@@ -229,7 +229,7 @@ export default function WeekRecapAdminPage() {
                 type="number"
                 value={seasonInput}
                 onChange={(e) => setSeasonInput(e.target.value)}
-                placeholder="e.g., 2024"
+                placeholder="e.g., 2025"
                 min="2000"
                 max="2100"
                 className="w-full px-3 py-2 border border-gray-300 rounded"

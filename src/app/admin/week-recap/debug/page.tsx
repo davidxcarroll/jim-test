@@ -7,13 +7,13 @@ import { collection, getDocs, doc, getDoc } from 'firebase/firestore'
 import { espnApi } from '@/lib/espn-api'
 
 export default function WeekRecapDebugPage() {
-  const [weekIdInput, setWeekIdInput] = useState('2024_week-13')
+  const [weekIdInput, setWeekIdInput] = useState('2025_week-13')
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<any>(null)
 
   const checkWeek = async () => {
     if (!weekIdInput.trim()) {
-      alert('Please enter a week ID (e.g., 2024_week-13)')
+      alert('Please enter a week ID (e.g., 2025_week-13)')
       return
     }
 
@@ -253,7 +253,7 @@ export default function WeekRecapDebugPage() {
                 type="text"
                 value={weekIdInput}
                 onChange={(e) => setWeekIdInput(e.target.value)}
-                placeholder="e.g., 2024_week-13"
+                placeholder="e.g., 2025_week-13"
                 className="w-full px-3 py-2 border border-gray-300 rounded"
                 onKeyPress={(e) => {
                   if (e.key === 'Enter') {
@@ -463,7 +463,7 @@ export default function WeekRecapDebugPage() {
                 <div className="mt-4 p-4 bg-red-50 border border-red-200 rounded">
                   <div className="font-bold text-red-800">🔍 Troubleshooting Tips:</div>
                   <ul className="text-sm text-red-700 mt-2 list-disc list-inside space-y-1">
-                    <li>Check if the week ID format matches (e.g., 2024_week-2 vs 2024_2)</li>
+                    <li>Check if the week ID format matches (e.g., 2025_week-2 vs 2025_2)</li>
                     <li>Verify the year matches between the week ID and the picks collection</li>
                     <li>Check if game IDs are stored as numbers vs strings in picks</li>
                     <li>Compare sample API game IDs with sample pick game IDs above</li>

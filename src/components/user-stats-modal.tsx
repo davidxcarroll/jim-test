@@ -6,6 +6,7 @@ import { getTeamLogo, getTeamBackgroundAndLogo } from '@/utils/team-utils'
 import { notoEmoji } from '@/utils/noto-emoji'
 import { loadTeamColorMappings } from '@/store/team-color-mapping-store'
 import { useCurrentWeek } from '@/hooks/use-current-week'
+import { PinGloss, PIN_SHADOW } from '@/components/pin-gloss'
 import {
   moviePostersQuery,
   prefetchUserStats,
@@ -29,6 +30,9 @@ const CAROUSEL_MS = 380
 const SWIPE_THRESHOLD_PX = 60
 const EASE_IN_OUT = 'cubic-bezier(0.4, 0, 0.2, 1)'
 const NEUTRAL_100 = '#f5f5f5'
+const NEUTRAL_400 = '#a3a3a3' // peek card background
+// Heavy drop shadow shared by the open modal and the peek cards.
+const CARD_SHADOW = 'shadow-[0_30px_60px_-10px_rgba(0,0,0,0.6),0_18px_36px_-18px_rgba(0,0,0,0.5)]'
 
 // out → (slide) in-start → in → idle, or out → (carousel) settle → idle
 type SlidePhase = 'idle' | 'out' | 'in-start' | 'in' | 'settle'
@@ -244,9 +248,30 @@ export function UserStatsModal({
   const PEEK_RIGHT = 'translate(calc(100% - 8rem), -50%)'
   const OFF_LEFT = 'translate(-100%, -50%)'
   const OFF_RIGHT = 'translate(100%, -50%)'
+  // Name in a peek card's visible 8rem strip: rotated 90° on the left, -90° on the right,
+  // at the same size as the open modal's name.
+  const peekName = (name: string, side: 'left' | 'right', visible: boolean, style?: React.CSSProperties) => (
+    <span
+      aria-hidden
+      className={`pointer-events-none absolute inset-y-0 ${side === 'left' ? 'right-0' : 'left-0'} flex w-32 items-center justify-center overflow-hidden`}
+      style={{
+        opacity: visible ? 1 : 0,
+        transition: transitionsOff ? 'none' : `opacity ${CAROUSEL_MS / 2}ms ease-out`,
+        ...style,
+      }}
+    >
+      <span
+        className={`font-jim xl:text-7xl lg:text-6xl leading-10 capitalize whitespace-nowrap ${side === 'left' ? 'rotate-90' : '-rotate-90'}`}
+      >
+        {name}
+      </span>
+    </span>
+  )
+
   const peekCard = (
     key: string,
     side: 'left' | 'right',
+    name: string,
     rest: string,
     moving: { dir: 1 | -1; transform: string; toCenter?: boolean }[],
     onClick?: () => void,
@@ -259,11 +284,17 @@ export function UserStatsModal({
       // Grows into the full modal as it reaches the center.
       ...(move?.toCenter ? { height: 'calc(100% - 1rem)', backgroundColor: NEUTRAL_100 } : {}),
     }
-    const className = `absolute ${side === 'left' ? 'left-0' : 'right-0'} top-1/2 hidden lg:block h-[50vh] w-[42rem] bg-white`
+    const className = `absolute ${side === 'left' ? 'left-0' : 'right-0'} top-1/2 hidden lg:block h-[50vh] w-[42rem] overflow-hidden bg-neutral-400 text-black ${CARD_SHADOW}`
+    // The name fades out on the card that's becoming the open modal.
+    const nameLabel = peekName(name, side, !move?.toCenter)
     return onClick ? (
-      <button key={key} type="button" aria-label={label} onClick={onClick} className={className} style={style} />
+      <button key={key} type="button" aria-label={label} onClick={onClick} className={className} style={style}>
+        {nameLabel}
+      </button>
     ) : (
-      <div key={key} aria-hidden className={`pointer-events-none ${className}`} style={style} />
+      <div key={key} aria-hidden className={`pointer-events-none ${className}`} style={style}>
+        {nameLabel}
+      </div>
     )
   }
 
@@ -273,13 +304,14 @@ export function UserStatsModal({
       onClick={handleBackdropClick}
     >
       {/* Incoming cards wait just off-screen and slide into the peek slot */}
-      {prevUser2 && peekCard('prev2', 'left', OFF_LEFT, [{ dir: -1, transform: PEEK_LEFT }])}
-      {nextUser2 && peekCard('next2', 'right', OFF_RIGHT, [{ dir: 1, transform: PEEK_RIGHT }])}
+      {prevUser2 && peekCard('prev2', 'left', prevUser2.name, OFF_LEFT, [{ dir: -1, transform: PEEK_LEFT }])}
+      {nextUser2 && peekCard('next2', 'right', nextUser2.name, OFF_RIGHT, [{ dir: 1, transform: PEEK_RIGHT }])}
 
       {prevUser &&
         peekCard(
           'prev',
           'left',
+          prevUser.name,
           PEEK_LEFT,
           [
             { dir: 1, transform: OFF_LEFT },
@@ -292,6 +324,7 @@ export function UserStatsModal({
         peekCard(
           'next',
           'right',
+          nextUser.name,
           PEEK_RIGHT,
           [
             { dir: -1, transform: OFF_RIGHT },
@@ -303,19 +336,29 @@ export function UserStatsModal({
 
       <div
         ref={panelRef}
-        className={`relative bg-neutral-100 max-w-2xl w-full h-full overscroll-contain ${carouselOut ? 'overflow-hidden' : 'overflow-y-auto'}`}
+        className={`relative bg-neutral-100 max-w-2xl w-full h-full overscroll-contain ${CARD_SHADOW} ${carouselOut ? 'overflow-hidden' : 'overflow-y-auto'}`}
         style={{
           transform: panelTransform,
           transition: panelTransition,
           touchAction: 'pan-y',
-          // Shrinks into a blank peek card as it leaves the center.
-          ...(carouselOut ? { height: '50vh', backgroundColor: '#ffffff' } : {}),
+          // Shrinks into a peek card as it leaves the center.
+          ...(carouselOut ? { height: '50vh', backgroundColor: NEUTRAL_400 } : {}),
         }}
         onTouchStart={handleTouchStart}
         onTouchMove={handleTouchMove}
         onTouchEnd={handleTouchEnd}
         onTouchCancel={handleTouchEnd}
       >
+      {/* As the open modal shrinks into a peek slot, its name fades in on the strip that stays visible. */}
+      <span className="hidden lg:contents">
+        {peekName(userName, slideDir === 1 ? 'left' : 'right', carouselOut, {
+          // Absolute inside a scroll container: offset by the scroll so it covers the visible box.
+          top: carouselOut ? panelRef.current?.scrollTop ?? 0 : 0,
+          bottom: 'auto',
+          height: '100%',
+          zIndex: 20,
+        })}
+      </span>
       <div
         style={{
           opacity: carouselOut ? 0 : 1,
@@ -325,22 +368,23 @@ export function UserStatsModal({
 
         {/* Header */}
         <div className="sticky top-0 z-10 bg-neutral-100 shadow-[0_1px_0_#000000] p-1">
-          <div className="relative flex items-center justify-start gap-2">
+          <div className="relative grid grid-cols-[1fr_auto_1fr] items-center gap-2">
 
-                        {(() => {
+            {(() => {
               const teamStyle = superBowlTeam ? getTeamBackgroundAndLogo(superBowlTeam) : null
               return (
                 <div
-                  className="xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center p-1 aspect-square rounded-full shadow-[0_0_0_1px_#000000]"
+                  className={`relative justify-self-start xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center p-1 aspect-square rounded-full ${PIN_SHADOW}`}
                   style={{
                     backgroundColor: teamStyle ? teamStyle.background : (superBowlTeam?.color ? `#${superBowlTeam.color}` : '#1a1a1a')
                   }}
                 >
+                  <PinGloss />
                   {superBowlTeam && (
                     <img
                       src={getTeamLogo(superBowlTeam, teamStyle?.logoType || 'dark')}
                       alt={superBowlTeam.name}
-                      className="w-full h-full object-contain"
+                      className="w-[90%] h-[90%] object-contain"
                       onError={(e) => {
                         console.error('❌ Failed to load team logo:', superBowlTeam.name, e)
                       }}
@@ -350,7 +394,7 @@ export function UserStatsModal({
               )
             })()}
 
-            <h2 className="w-full font-jim xl:text-7xl lg:text-6xl md:text-5xl text-4xl text-left leading-10 capitalize">
+            <h2 className="min-w-0 font-jim xl:text-7xl lg:text-6xl md:text-5xl text-4xl text-center leading-10 capitalize">
               {userName}
             </h2>
 
@@ -358,33 +402,34 @@ export function UserStatsModal({
             🔥🔥🔥
             </div> */}
 
-            <div className="flex shrink-0 items-center">
+            <div className="justify-self-end flex shrink-0 items-center xl:gap-0.5">
               <button
                 type="button"
                 onClick={() => navigate(-1)}
                 disabled={!prevUser}
                 aria-label={prevUser ? `Previous: ${prevUser.name}` : 'Previous'}
-                className="xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center disabled:opacity-20 disabled:cursor-default"
+                className="w-7 h-7 md:w-8 md:h-8 xl:w-10 xl:h-10 flex items-center justify-center disabled:opacity-20 disabled:cursor-default"
               >
-                <span className="material-symbols-sharp">keyboard_arrow_left</span>
+                <span className="material-symbols-sharp !text-[20px] md:!text-[24px] xl:!text-[28px]">keyboard_arrow_left</span>
               </button>
               <button
                 type="button"
                 onClick={() => navigate(1)}
                 disabled={!nextUser}
                 aria-label={nextUser ? `Next: ${nextUser.name}` : 'Next'}
-                className="xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center disabled:opacity-20 disabled:cursor-default"
+                className="w-7 h-7 md:w-8 md:h-8 xl:w-10 xl:h-10 flex items-center justify-center disabled:opacity-20 disabled:cursor-default"
               >
-                <span className="material-symbols-sharp">keyboard_arrow_right</span>
+                <span className="material-symbols-sharp !text-[20px] md:!text-[24px] xl:!text-[28px]">keyboard_arrow_right</span>
+              </button>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label="Close"
+                className="w-7 h-7 md:w-8 md:h-8 xl:w-10 xl:h-10 flex items-center justify-center"
+              >
+                <span className="material-symbols-sharp !text-[20px] md:!text-[24px] xl:!text-[28px]">close</span>
               </button>
             </div>
-
-            <button
-              onClick={onClose}
-              className="shrink-0 xl:w-20 xl:h-20 w-10 h-10 flex items-center justify-center"
-            >
-              <span className="material-symbols-sharp">close</span>
-            </button>
 
           </div>
         </div>

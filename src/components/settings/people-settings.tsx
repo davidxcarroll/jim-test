@@ -383,6 +383,7 @@ export function PeopleSettings({ onToast }: PeopleSettingsProps) {
             const isCurrentUser = user.uid === currentUser?.uid
             const isOwnedProfile = user.ownerUid === currentUser?.uid
             const isAlwaysVisible = isCurrentUser || isOwnedProfile
+            const isSelected = selectedUsers.has(user.uid) || isAlwaysVisible
             const canMoveUp = !isCurrentUser && index > 1 // Can't move up if you're the second user (index 1)
             const canMoveDown = !isCurrentUser && index < sortedUsers.length - 1
 
@@ -401,32 +402,25 @@ export function PeopleSettings({ onToast }: PeopleSettingsProps) {
                     }
                   }}
                 >
-                  {/* checkbox */}
-                  <div className="flex flex-row items-center justify-center">
-                    <input
-                      type="checkbox"
-                      className="w-4 h-4 accent-black"
-                      checked={selectedUsers.has(user.uid) || isAlwaysVisible}
-                      disabled={isAlwaysVisible}
-                      onChange={(e) => handleUserCheckboxChange(user.uid, e.target.checked)}
-                      onClick={(e) => e.stopPropagation()}
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex flex-row items-center justify-start gap-4">
+                  <div className="min-w-0 flex-1 flex flex-row items-center justify-start gap-4">
                     {/* Superbowl Pick */}
-                    <div className="flex flex-col items-center">
+                    <div className="shrink-0 flex flex-col items-center">
                       {team && teamStyle ? (
+                        // Deselected: flat, no outline, grayed out and half opacity
                         <div
-                          className={`relative w-10 h-10 flex items-center justify-center p-1 rounded-full ${PIN_SHADOW}`}
-                          style={{ backgroundColor: teamStyle.background }}
+                          className={`relative w-10 h-10 rounded-full ${isSelected ? PIN_SHADOW : ''}`}
                         >
-                          <PinGloss />
-                          <img
-                            src={getTeamLogo(team, teamStyle.logoType)}
-                            alt={`${team.name} logo`}
-                            className="w-full h-full object-contain"
-                          />
+                          {isSelected && <PinGloss />}
+                          <div
+                            className={`w-full h-full flex items-center justify-center p-1 rounded-full ${isSelected ? '' : 'grayscale opacity-50'}`}
+                            style={{ backgroundColor: teamStyle.background }}
+                          >
+                            <img
+                              src={getTeamLogo(team, teamStyle.logoType)}
+                              alt={`${team.name} logo`}
+                              className="w-full h-full object-contain"
+                            />
+                          </div>
                         </div>
                       ) : (
                         <div className="w-10 h-10 flex items-center justify-center p-1 rounded-full shadow-[0_0_0_1px_#000000]">
@@ -438,17 +432,29 @@ export function PeopleSettings({ onToast }: PeopleSettingsProps) {
                     </div>
 
                     {/* User Info */}
-                    <div className="min-w-0 flex flex-col items-start text-left">
-                      <div className="min-w-0 font-bold uppercase max-xl:text-base">
+                    <div className="min-w-0 flex-1 flex flex-col items-center text-center">
+                      <div className="min-w-0 -mb-1 font-jim text-4xl leading-none">
                         {user.displayName}
                         {user.uid === currentUser?.uid && (
-                          <span className="text-black/50 text-sm ml-1">(you)</span>
+                          <span className="font-sans font-bold uppercase text-black/50 text-sm ml-2">(you)</span>
                         )}
                       </div>
                       {/* <div className="text-sm font-bold text-black/50 uppercase">
                         {user.email}
                       </div> */}
                     </div>
+                  </div>
+
+                  {/* checkbox */}
+                  <div className="w-10 shrink-0 flex flex-row items-center justify-end">
+                    <input
+                      type="checkbox"
+                      className="w-4 h-4 accent-black"
+                      checked={selectedUsers.has(user.uid) || isAlwaysVisible}
+                      disabled={isAlwaysVisible}
+                      onChange={(e) => handleUserCheckboxChange(user.uid, e.target.checked)}
+                      onClick={(e) => e.stopPropagation()}
+                    />
                   </div>
                 </div>
 

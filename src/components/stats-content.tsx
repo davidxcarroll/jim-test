@@ -504,7 +504,7 @@ export function StatsContent({
       )}
 
       <section className="sm:mb-4 mb-12">
-        <div className="grid xl:grid-cols-4 md:grid-cols-2 grid-cols-1 gap-12">
+        <div className="grid xl:grid-cols-4 md:grid-cols-2 grid-cols-1 sm:gap-8 gap-4">
           {mostCorrectUsers.length > 0 && (
             <div className="text-center">
               <div className="text-2xl font-bold uppercase mb-2 shadow-[0_1px_0_0_#000000] p-2 text-balance leading-none">
@@ -626,7 +626,7 @@ export function StatsContent({
               <tbody>
                 {userStatsWithRanks.map((stat) => (
                   <tr key={stat.userId} className="border-b border-black/10">
-                    <td className="py-2 px-2 text-center text-[clamp(0.99rem,2.5vw,1.5rem)]">
+                    <td className="py-2 px-2 text-center text-base font-mono">
                       #{stat.rank}
                     </td>
                     <td className="py-2 px-2 font-jim text-[clamp(1.485rem,4vw,2.25rem)] text-center">
@@ -635,10 +635,10 @@ export function StatsContent({
                         <span title="Did not enter picks for all weeks"> *</span>
                       )}
                     </td>
-                    <td className="py-2 px-2 text-center text-[clamp(0.99rem,2.5vw,1.5rem)]">
+                    <td className="py-2 px-2 text-center text-base font-mono">
                       {stat.totalCorrect}
                     </td>
-                    <td className="py-2 px-2 text-center text-[clamp(0.99rem,2.5vw,1.5rem)]">
+                    <td className="py-2 px-2 text-center text-base font-mono">
                       {stat.overallPercentage.toFixed(1)}%
                     </td>
                   </tr>
@@ -649,7 +649,7 @@ export function StatsContent({
           {includedWeekIds.length > 0 &&
             userStatsWithRanks.some((s) => s.weeksPlayed < includedWeekIds.length) && (
               <p className="text-base font-mono leading-none">
-                <span className="font-jim text-[clamp(1.98rem,5vw,3rem)]">*</span>
+                <span className="font-jim text-[clamp(1.485rem,4vw,2.25rem)]">*</span>
                 Did not enter picks for all weeks
               </p>
             )}

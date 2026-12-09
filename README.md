@@ -47,7 +47,7 @@ cp env.example .env.local
 npm run dev
 ```
 
-6. Open [http://localhost:3000](http://localhost:3000) in your browser
+6. Open [http://localhost:3100](http://localhost:3100) in your browser
 
 ## 🔧 Setup Instructions
 

@@ -9,7 +9,7 @@ export const sendMagicLinkEmail = async (email: string) => {
   }
 
   const actionCodeSettings = {
-    url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth-complete`,
+    url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3100'}/auth-complete`,
     handleCodeInApp: true,
   }
 

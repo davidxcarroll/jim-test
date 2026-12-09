@@ -77,7 +77,7 @@ function SignInPage() {
 
     try {
       const actionCodeSettings = {
-        url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/auth-complete`,
+        url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3100'}/auth-complete`,
         handleCodeInApp: true,
       }
 
@@ -113,7 +113,7 @@ function SignInPage() {
     setResetLoading(true)
     try {
       const actionCodeSettings = {
-        url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/reset-password`,
+        url: `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3100'}/reset-password`,
         handleCodeInApp: true,
       }
       

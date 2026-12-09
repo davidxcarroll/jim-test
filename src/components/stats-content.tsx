@@ -10,6 +10,7 @@ import { getSuperBowlPickForSeason } from '@/utils/super-bowl-picks'
 import { PHIL_USER } from '@/utils/phil-user'
 import { isHiddenUser } from '@/utils/hidden-user'
 import { notoEmoji } from '@/utils/noto-emoji'
+import { getFinishedWeekStats } from '@/lib/finished-week-stats'
 
 interface User {
   id: string
@@ -246,44 +247,13 @@ export function StatsContent({
       // to avoid mid-week partials; dashboard RESULTS already show these scores).
       if (isViewingCurrentSeason && currentWeekId && weekInfo) {
         try {
-          const { espnApi } = await import('@/lib/espn-api')
-          const games = await espnApi.getGamesForDateRange(weekInfo.startDate, weekInfo.endDate)
-          const finished = games.filter((g) => g.status === 'final' || g.status === 'post')
-          const allFinished = games.length > 0 && finished.length === games.length
-          if (allFinished) {
-            const liveStats: WeekRecap['userStats'] = []
-            for (const user of users) {
-              const pickIds = pickWeekIdsByUser.get(user.id)
-              if (!pickIds?.has(currentWeekId)) continue
-              const pickDoc = await getDoc(doc(db, 'users', user.id, 'picks', currentWeekId))
-              const userPicks = pickDoc.exists() ? pickDoc.data() : {}
-              let correct = 0
-              let gamesWithPicks = 0
-              for (const game of finished) {
-                const picks = userPicks as Record<string, { pickedTeam?: string } | undefined>
-                const pick = picks[String(game.id)]?.pickedTeam ?? picks[String(Number(game.id))]?.pickedTeam
-                if (pick) gamesWithPicks++
-                const homeScore = Number(game.homeScore) || 0
-                const awayScore = Number(game.awayScore) || 0
-                const homeWon = homeScore > awayScore
-                const pickCorrect =
-                  (pick === 'home' && homeWon) || (pick === 'away' && !homeWon)
-                if (pick && pickCorrect) correct++
-              }
-              if (gamesWithPicks === 0) continue
-              const total = finished.length
-              liveStats.push({
-                userId: user.id,
-                correct,
-                total,
-                percentage: total > 0 ? Math.round((correct / total) * 100) : 0,
-                isTopScore: false
-              })
-            }
-            const maxCorrect = Math.max(...liveStats.map((s) => s.correct), 0)
-            liveStats.forEach((s) => {
-              s.isTopScore = s.correct === maxCorrect && maxCorrect > 0
-            })
+          const liveStats = await getFinishedWeekStats(
+            currentWeekId,
+            weekInfo.startDate,
+            weekInfo.endDate,
+            users.filter((u) => pickWeekIdsByUser.get(u.id)?.has(currentWeekId)).map((u) => u.id)
+          )
+          if (liveStats) {
             weekRecaps = [
               ...weekRecaps,
               {
@@ -645,7 +615,7 @@ export function StatsContent({
         <div>
           <div className="mb-8">
             <table className="w-full">
-              <thead className="sticky top-0 bg-neutral-100 font-bold uppercase text-sm shadow-[0_1px_0_0_rgba(0,0,0,0.2)]">
+              <thead className="sticky top-0 bg-neutral-100 font-bold uppercase text-sm shadow-[0_1px_0_0_rgba(0,0,0,0.1)]">
                 <tr>
                   <th className="text-center py-2 px-2">Rank</th>
                   <th className="text-center py-2 px-2">Name</th>
@@ -655,7 +625,7 @@ export function StatsContent({
               </thead>
               <tbody>
                 {userStatsWithRanks.map((stat) => (
-                  <tr key={stat.userId} className="border-b border-black/20">
+                  <tr key={stat.userId} className="border-b border-black/10">
                     <td className="py-2 px-2 text-center text-[clamp(0.99rem,2.5vw,1.5rem)]">
                       #{stat.rank}
                     </td>

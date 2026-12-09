@@ -1,11 +1,13 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { Fragment, useState, useEffect } from 'react'
 import { doc, getDoc, collection, getDocs } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { format } from 'date-fns'
 import { espnApi } from '@/lib/espn-api'
-import { dateHelpers, getSeasonAndWeek, isWeekComplete, normalizeRoundName, getRoundDisplayName } from '@/utils/date-helpers'
+import { dateHelpers, getSeasonAndWeek, isWeekComplete, normalizeRoundName, getRoundDisplayName, getWeekKey } from '@/utils/date-helpers'
+import { isHiddenUser } from '@/utils/hidden-user'
+import { getFinishedWeekStats, FinishedWeekUserStat } from '@/lib/finished-week-stats'
 import { getTeamByAbbreviation, getTeamLogo, getTeamBackgroundAndLogo } from '@/utils/team-utils'
 import { Team } from '@/types/nfl'
 import { notoEmoji } from '@/utils/noto-emoji'
@@ -52,6 +54,73 @@ interface UserStats {
   }>
 }
 
+/** Users who appear on leaderboards: have a display name and aren't hidden. */
+async function fetchEligibleUserIds(): Promise<Set<string>> {
+  if (!db) return new Set()
+  const usersSnap = await getDocs(collection(db, 'users'))
+  return new Set(
+    usersSnap.docs
+      .filter((d) => d.data().displayName && !isHiddenUser(d.data()))
+      .map((d) => d.id)
+  )
+}
+
+/**
+ * Season rank by total correct picks, tie-aware (same rule as the Stats page),
+ * using the same weeks this modal counts: this season's past regular and
+ * postseason weeks, plus the current week once all its games are final.
+ * Returns null when the user isn't ranked.
+ */
+async function fetchOverallRank(
+  userId: string,
+  season: number,
+  currentWeekId: string | null,
+  eligiblePromise: Promise<Set<string>>,
+  livePromise: Promise<FinishedWeekUserStat[] | null>
+): Promise<number | null> {
+  if (!db) return null
+  const [eligible, recapsSnap, liveStats] = await Promise.all([
+    eligiblePromise,
+    getDocs(collection(db, 'weekRecaps')),
+    livePromise,
+  ])
+
+  // Keep one recap per week (legacy duplicates like week-01 vs week-1).
+  const recapByWeek = new Map<string, any[]>()
+  recapsSnap.docs.forEach((d) => {
+    const [seasonStr, weekStr = ''] = d.id.split('_')
+    if (parseInt(seasonStr, 10) !== season) return
+    if (d.id === currentWeekId) return
+    if (weekStr.startsWith('preseason-') || weekStr.startsWith('pro-bowl')) return
+    let key = d.id
+    if (weekStr.startsWith('week-')) {
+      const n = parseInt(weekStr.replace('week-', ''), 10)
+      if (Number.isNaN(n) || n < 1 || n > 18) return
+      key = `${season}_week-${n}`
+    }
+    const userStats: any[] = d.data().userStats || []
+    const existing = recapByWeek.get(key)
+    if (!existing || userStats.length > existing.length) recapByWeek.set(key, userStats)
+  })
+
+  if (currentWeekId && liveStats) recapByWeek.set(currentWeekId, liveStats)
+
+  const totals = new Map<string, number>()
+  recapByWeek.forEach((userStats) => {
+    userStats.forEach((stat) => {
+      if (!eligible.has(stat.userId)) return
+      totals.set(stat.userId, (totals.get(stat.userId) || 0) + (stat.correct || 0))
+    })
+  })
+  const mine = totals.get(userId)
+  if (mine === undefined) return null
+  let better = 0
+  totals.forEach((correct) => {
+    if (correct > mine) better++
+  })
+  return better + 1
+}
+
 interface MoviePoster {
   title: string
   posterUrl: string
@@ -65,6 +134,7 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
   const [mappingsLoaded, setMappingsLoaded] = useState(false)
   const [moviePosters, setMoviePosters] = useState<MoviePoster[]>([])
   const [postersLoading, setPostersLoading] = useState(false)
+  const [overallRank, setOverallRank] = useState<number | null>(null)
   const { currentWeek: apiCurrentWeek, weekInfo } = useCurrentWeek()
 
   useEffect(() => {
@@ -100,7 +170,32 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
 
   useEffect(() => {
     if (isOpen && userId && weekInfo) {
-      fetchUserStats()
+      setOverallRank(null)
+      const currentWeekId = `${weekInfo.season}_${getWeekKey(weekInfo.weekType, weekInfo.week, weekInfo.label)}`
+      const countsInStats = weekInfo.weekType === 'regular' || weekInfo.weekType === 'postseason'
+      const eligiblePromise = fetchEligibleUserIds().catch(() => new Set<string>())
+      // Current week's scores once every game is final (null until then).
+      const livePromise: Promise<FinishedWeekUserStat[] | null> = countsInStats
+        ? eligiblePromise
+            .then((eligible) =>
+              getFinishedWeekStats(
+                currentWeekId,
+                weekInfo.startDate,
+                weekInfo.endDate,
+                Array.from(new Set([...Array.from(eligible), userId]))
+              )
+            )
+            .catch((err) => {
+              console.error('Error loading finished current week:', err)
+              return null
+            })
+        : Promise.resolve(null)
+      let cancelled = false
+      fetchUserStats(currentWeekId, livePromise)
+      fetchOverallRank(userId, weekInfo.season, currentWeekId, eligiblePromise, livePromise)
+        .then((rank) => { if (!cancelled) setOverallRank(rank) })
+        .catch((err) => console.error('Error fetching overall rank:', err))
+      return () => { cancelled = true }
     }
   }, [isOpen, userId, weekInfo])
 
@@ -209,7 +304,10 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
     setPostersLoading(false)
   }
 
-  const fetchUserStats = async () => {
+  const fetchUserStats = async (
+    currentWeekId: string,
+    livePromise: Promise<FinishedWeekUserStat[] | null>
+  ) => {
     setLoading(true)
 
     try {
@@ -497,6 +595,15 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
         overallTotal += weekTotal
       }
 
+      // The loop above skips the current week; count it once all its games are final.
+      const liveStats = await livePromise
+      const myLive = liveStats?.find((stat) => stat.userId === userId)
+      if (myLive && !weeklyStats[currentWeekId]) {
+        weeklyStats[currentWeekId] = { correct: myLive.correct, total: myLive.total, isTopScore: myLive.isTopScore }
+        overallCorrect += myLive.correct
+        overallTotal += myLive.total
+      }
+
       // Convert to sorted array format
       const weeklyArray = Object.entries(weeklyStats)
         .map(([weekId, stats]) => {
@@ -583,10 +690,10 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
       className="fixed inset-0 z-[70] flex items-center justify-center overscroll-none bg-black/50 p-2"
       onClick={handleBackdropClick}
     >
-      <div className="bg-neutral-100 max-w-2xl w-full min-h-0 max-h-full overflow-y-auto overscroll-contain">
+      <div className="bg-neutral-100 max-w-2xl w-full h-full overflow-y-auto overscroll-contain">
 
         {/* Header */}
-        <div className="sticky top-0 bg-neutral-100 shadow-[0_1px_0_#000000] p-1">
+        <div className="sticky top-0 z-10 bg-neutral-100 shadow-[0_1px_0_#000000] p-1">
           <div className="relative flex items-center justify-start gap-2">
 
                         {(() => {
@@ -631,7 +738,7 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
         </div>
 
         {/* Content */}
-        <div className="xl:p-6 p-4 xl:space-y-6 space-y-2">
+        <div className="xl:p-6 p-4 xl:space-y-3 space-y-2">
           {loading ? (
             <div className="text-center py-6">
               <div className="text-xl max-xl:text-sm font-bold uppercase">Loading...</div>
@@ -643,7 +750,7 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
                 <>
                   <div className="flex flex-row items-center justify-center gap-1 max-xl:text-sm font-bold uppercase">
                     <div className="w-full text-left">
-                      Overall
+                      {overallRank ? `#${overallRank} Overall` : 'Overall'}
                     </div>
                     <div className="w-full text-left leading-none">
                       {stats.overall.correct}/{stats.overall.total}
@@ -657,8 +764,12 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
               )}
 
               {/* Weekly Breakdown */}
-              {stats?.weekly.filter(week => week.total > 0).map((week, index) => (
-                <div key={index} className="flex flex-row items-center justify-center gap-1 max-xl:text-sm font-bold uppercase">
+              {stats && stats.weekly.some(week => week.total > 0) && (
+              <div className="xl:space-y-2 space-y-1">
+              {stats.weekly.filter(week => week.total > 0).map((week, index) => (
+                <Fragment key={index}>
+                {index > 0 && <hr className="border-t-[1px] border-black/10" />}
+                <div className="flex flex-row items-center justify-center gap-1 max-xl:text-sm font-bold uppercase">
                   <div className="w-full text-left">
                     {week.week}
                   </div>
@@ -669,12 +780,15 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
                     <span className="inline-flex items-center justify-center gap-1">
                       {week.percentage}%
                       {week.isTopScore && (
-                        <span title="Top Score" className="ml-0.5" role="img">{notoEmoji('🔥')}</span>
+                        <span title="Top Score" className="ml-0.5 text-orange-600" role="img">{notoEmoji('🔥')}</span>
                       )}
                     </span>
                   </div>
                 </div>
+                </Fragment>
               ))}
+              </div>
+              )}
               {stats && stats.weekly.filter(week => week.total > 0).length === 0 && (
                 <div className="text-center py-4 text-black/50 max-xl:text-sm font-bold uppercase">
                   No picks recorded yet
@@ -733,47 +847,43 @@ export function UserStatsModal({ isOpen, onClose, userId, userName }: UserStatsM
                     </div>
                   )} */}
 
-                  <div className="w-full flex flex-col items-center justify-center xl:gap-6 gap-4">
-
-                    {/* Text list */}
+                  <div className="grid lg:grid-cols-3 grid-cols-2 xl:gap-2 gap-1">
                     {stats.movies.map((movie, index) => {
-                      // Find the movie poster whose position matches (index + 1)
                       const poster = moviePosters.find(p => p.position === stats.moviePositions[index])
-                      
+
                       return (
-                        <div key={index} className="w-full flex flex-row items-center justify-center gap-2">
-                          {/* movie poster */}
+                        <div
+                          key={index}
+                          tabIndex={0}
+                          className="group relative aspect-[2/3] overflow-hidden shadow-[0_0_0_1px_#000000] bg-gray-200 outline-none"
+                        >
                           {postersLoading ? (
-                            <div className="w-24 h-32 bg-gray-200 flex items-center justify-center">
+                            <div className="w-full h-full flex items-center justify-center">
                               <span className="material-symbols-sharp text-4xl text-black/30">hourglass_empty</span>
                             </div>
                           ) : poster && poster.posterUrl ? (
                             <img
                               src={poster.posterUrl}
-                              alt={poster.title}
-                              className="w-24 h-32 object-cover shadow-[0_0_0_1px_#000000]"
+                              alt={movie}
+                              className="w-full h-full object-cover"
                               loading="lazy"
                             />
                           ) : (
-                            <div className="w-24 h-32 bg-gray-200 flex items-center justify-center shadow-[0_0_0_1px_#000000]">
+                            <div className="w-full h-full flex items-center justify-center">
                               <span className="material-symbols-sharp text-4xl text-black/30">screenshot_frame</span>
                             </div>
                           )}
 
-                          <div className="w-full flex flex-col items-start justify-center gap-1">
-                            <div className="w-14 text-left uppercase font-bold max-xl:text-sm">
+                          <div className="absolute inset-0 flex items-center justify-center p-2 bg-black/50 text-white font-chakra font-bold leading-none text-center text-balance xl:text-base text-sm opacity-0 group-hover:opacity-100 group-focus:opacity-100">
+                            <span>
                               #{stats.moviePositions[index]}
-                            </div>
-                            <div className="w-full text-left font-jim xl:text-5xl xl:leading-10 text-4xl leading-8 leading-10 text-pretty">
+                              <br />
                               {movie}
-                            </div>
-                            <div className="w-14 text-right">
-                            </div>
+                            </span>
                           </div>
                         </div>
                       )
                     })}
-
                   </div>
 
                 </>

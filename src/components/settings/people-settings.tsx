@@ -5,6 +5,7 @@ import { collection, getDocs, query, orderBy } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
 import { teamDisplayNames } from '@/utils/team-names'
 import { getTeamByAbbreviation, getTeamLogo } from '@/utils/team-utils'
+import { PinGloss, PIN_SHADOW } from '@/components/pin-gloss'
 import { Team } from '@/types/nfl'
 import { loadTeamColorMappings, getTeamColorMapping } from '@/store/team-color-mapping-store'
 import { useClipboardVisibilityStore } from '@/store/clipboard-visibility-store'
@@ -417,9 +418,10 @@ export function PeopleSettings({ onToast }: PeopleSettingsProps) {
                     <div className="flex flex-col items-center">
                       {team && teamStyle ? (
                         <div
-                          className="w-10 h-10 flex items-center justify-center p-1 rounded-full shadow-[0_0_0_1px_#000000]"
+                          className={`relative w-10 h-10 flex items-center justify-center p-1 rounded-full ${PIN_SHADOW}`}
                           style={{ backgroundColor: teamStyle.background }}
                         >
+                          <PinGloss />
                           <img
                             src={getTeamLogo(team, teamStyle.logoType)}
                             alt={`${team.name} logo`}

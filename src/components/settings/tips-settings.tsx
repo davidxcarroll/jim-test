@@ -136,7 +136,7 @@ export function TipsSettings() {
               Profiles
             </h3>
             <p className="text-base font-mono leading-[1.5] text-pretty">
-              Tap someone's name to open an overview of their picks, both football and movies.
+              Tap someone's name to open an overview of their data.
             </p>
           </div>
 

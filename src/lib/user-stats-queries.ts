@@ -239,7 +239,7 @@ async function computeWeeklyStats(
   const fallbacks: Promise<void>[] = []
 
   for (const pickDoc of pickDocs) {
-    const weekId = pickDoc.id // e.g. "2024_week-1", "2024_wild-card"
+    const weekId = pickDoc.id // e.g. "2025_week-1", "2025_wild-card"
     const [season, weekStr = ''] = weekId.split('_')
     if (parseInt(season) !== weekInfo.season) continue
     if (weekStr.startsWith('preseason-') || weekStr.startsWith('pro-bowl-')) continue

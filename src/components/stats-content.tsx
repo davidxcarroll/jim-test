@@ -6,6 +6,7 @@ import { db } from '@/lib/firebase'
 import { useCurrentWeek } from '@/hooks/use-current-week'
 import { getWeekKey, isPreseasonVisibleInApp } from '@/utils/date-helpers'
 import { getSuperBowlWinnerForSeason } from '@/utils/season-winners'
+import { clampToAppSeason, isAppSeason } from '@/utils/first-season'
 import { getSuperBowlPickForSeason } from '@/utils/super-bowl-picks'
 import { PHIL_USER } from '@/utils/phil-user'
 import { isHiddenUser } from '@/utils/hidden-user'
@@ -138,6 +139,7 @@ export function StatsContent({
         .map((id) => (id || '_').split('_')[0])
         .filter((s): s is string => /^\d+$/.test(s))
         .map((s) => parseInt(s, 10))
+        .filter(isAppSeason)
       const uniqueSeasons = Array.from(new Set(seasonsInRecaps)).sort((a, b) => b - a)
       setAvailableSeasons(uniqueSeasons)
 
@@ -153,7 +155,7 @@ export function StatsContent({
         })
         const seasonsWithSuperBowl = superBowls
           .map((d) => parseInt((d.id || '_').split('_')[0], 10))
-          .filter((n) => !Number.isNaN(n))
+          .filter(isAppSeason)
         defaultEffectiveSeason =
           seasonsWithSuperBowl.length > 0
             ? Math.max(...seasonsWithSuperBowl)
@@ -162,7 +164,9 @@ export function StatsContent({
               : new Date().getFullYear()
       }
 
-      const seasonToUse = lockedSeason != null ? lockedSeason : selectedSeason ?? defaultEffectiveSeason
+      const seasonToUse = clampToAppSeason(
+        lockedSeason != null ? lockedSeason : selectedSeason ?? defaultEffectiveSeason
+      )
       const isViewingCurrentSeason = seasonToUse === weekInfo?.season
       const includePreseason =
         isPreseasonVisibleInApp(weekInfo?.weekType) && isViewingCurrentSeason

@@ -1,3 +1,5 @@
+import { isAppSeason } from '@/utils/first-season'
+
 /** Per-season Super Bowl pick helpers. Prefer `superBowlPicks[year]`; migrate legacy `superBowlPick` as 2025. */
 
 export type SuperBowlPicksMap = Record<string, string>
@@ -21,7 +23,7 @@ export function getSuperBowlPickForSeason(
   }
   const years = Object.keys(picks)
     .map((year) => parseInt(year, 10))
-    .filter((year) => !Number.isNaN(year) && year <= season && picks[String(year)])
+    .filter((year) => isAppSeason(year) && year <= season && picks[String(year)])
     .sort((a, b) => b - a)
   if (years.length === 0) return ''
   return picks[String(years[0])]

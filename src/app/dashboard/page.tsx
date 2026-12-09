@@ -966,6 +966,8 @@ function WeeklyMatchesPage() {
                           const allUserStats = users.flatMap(user => {
                             let correct = 0
                             let gamesWithPicks = 0
+                            let underdogPicks = 0
+                            let underdogCorrect = 0
                             playedGames.forEach(game => {
                               const pick = picksByUser[user.id]?.[String(game.id)]?.pickedTeam
                               if (pick) gamesWithPicks++
@@ -974,11 +976,17 @@ function WeeklyMatchesPage() {
                               const homeWon = homeScore > awayScore
                               const pickCorrect = (pick === 'home' && homeWon) || (pick === 'away' && !homeWon)
                               if (pick && pickCorrect) correct++
+                              const favorite = game.favoriteTeam
+                              const underdog = favorite === 'home' ? 'away' : favorite === 'away' ? 'home' : null
+                              if (underdog !== null && pick === underdog) {
+                                underdogPicks++
+                                if (pickCorrect) underdogCorrect++
+                              }
                             })
                             if (gamesWithPicks === 0) return []
                             const total = playedGames.length
                             const percentage = total > 0 ? Math.round((correct / total) * 100) : 0
-                            return [{ userId: user.id, correct, total, percentage }]
+                            return [{ userId: user.id, correct, total, percentage, underdogPicks, underdogCorrect }]
                           })
                           const globalMaxCorrect = Math.max(...allUserStats.map(s => s.correct), 0)
                           const globalWinnerIds = allUserStats.filter(s => s.correct === globalMaxCorrect && globalMaxCorrect > 0).map(s => s.userId)
@@ -992,6 +1000,8 @@ function WeeklyMatchesPage() {
                               correct: stat.correct,
                               total: stat.total,
                               percentage: stat.percentage,
+                              underdogPicks: stat.underdogPicks,
+                              underdogCorrect: stat.underdogCorrect,
                               isTopScore: globalWinnerIds.includes(stat.userId)
                             }))
                           }

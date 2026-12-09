@@ -5,6 +5,7 @@ import { useAuthStore } from '@/store/auth-store'
 import { db } from '@/lib/firebase'
 import { doc, getDoc, setDoc, updateDoc, collection, getDocs, deleteField } from 'firebase/firestore'
 import { getRoundDisplayName, getWeekKey, getSelectableWeeks, getFirstRegularSeasonWeek, isPreseasonVisibleInApp } from '@/utils/date-helpers'
+import { appSeasonsThrough, clampToAppSeason } from '@/utils/first-season'
 import { espnApi } from '@/lib/espn-api'
 import { useCurrentWeek } from '@/hooks/use-current-week'
 import { useGamesForWeek } from '@/hooks/use-nfl-data'
@@ -91,7 +92,7 @@ export function AdminSettings() {
   const [allAvailableWeeks, setAllAvailableWeeks] = useState<Array<{ week: number; season: number; weekType: 'preseason' | 'regular' | 'postseason' | 'pro-bowl'; startDate: Date; endDate: Date; label?: string }>>([])
   const [loadingWeeks, setLoadingWeeks] = useState(true)
   // When off-season (weekInfo null), which season to load weeks for (e.g. last completed season)
-  const [offSeasonSelectedSeason, setOffSeasonSelectedSeason] = useState(() => new Date().getFullYear() - 1)
+  const [offSeasonSelectedSeason, setOffSeasonSelectedSeason] = useState(() => clampToAppSeason(new Date().getFullYear() - 1))
   const [teams, setTeams] = useState<Team[]>([])
   const [teamColorsReady, setTeamColorsReady] = useState(false)
   const superBowlSeason = weekInfo?.season != null && !Number.isNaN(weekInfo.season)
@@ -486,7 +487,7 @@ export function AdminSettings() {
                   }}
                   className="border-[1px] border-black px-3 py-2 min-w-[100px] font-bold uppercase bg-white"
                 >
-                  {[new Date().getFullYear() - 1, new Date().getFullYear() - 2, new Date().getFullYear() - 3].map((y) => (
+                  {appSeasonsThrough(clampToAppSeason(new Date().getFullYear() - 1)).map((y) => (
                     <option key={y} value={y}>{y}</option>
                   ))}
                 </select>

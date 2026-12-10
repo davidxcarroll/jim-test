@@ -142,6 +142,11 @@ function ScoreboardViewportFill({ children }: { children: React.ReactNode }) {
       const right = Math.min(viewRight, paper.right)
       el.style.left = `${left}px`
       el.style.width = `${Math.max(0, right - left)}px`
+      // Expose the matchups column width so the scoreboard's team blocks can match it
+      const matchupHeader = td.closest('table')?.querySelector('thead th')
+      if (matchupHeader) {
+        el.style.setProperty('--matchup-col-width', `${matchupHeader.getBoundingClientRect().width}px`)
+      }
     }
 
     apply()
@@ -151,7 +156,12 @@ function ScoreboardViewportFill({ children }: { children: React.ReactNode }) {
     }
     window.addEventListener('scroll', onScrollOrResize, { passive: true })
     window.addEventListener('resize', onScrollOrResize)
+    // The matchups column resizes with the week's team names
+    const matchupHeader = td.closest('table')?.querySelector('thead th')
+    const resizeObserver = matchupHeader ? new ResizeObserver(onScrollOrResize) : null
+    if (matchupHeader) resizeObserver?.observe(matchupHeader)
     return () => {
+      resizeObserver?.disconnect()
       cancelAnimationFrame(raf)
       window.removeEventListener('scroll', onScrollOrResize)
       window.removeEventListener('resize', onScrollOrResize)
@@ -850,9 +860,9 @@ function WeeklyMatchesPage() {
                   <thead>
                     <tr className="bg-neutral-100">
                       {/* Sticky week selector header cell */}
-                      <th className="sticky top-0 left-0 z-[60] bg-neutral-100 shadow-[1px_0_0_#000000] sm:w-48 w-40 min-w-fit h-16 align-middle p-0" style={{ willChange: 'transform' }}>
+                      <th className="sticky top-0 left-0 z-[60] bg-neutral-100 shadow-[1px_0_0_#000000] w-px h-16 align-middle p-0" style={{ willChange: 'transform' }}>
                         {hasPastWeeks && (
-                          <div className="week-selector h-16 flex items-center justify-center px-4 relative cursor-pointer">
+                          <div className="week-selector h-16 flex items-center justify-center px-3 relative cursor-pointer">
                             <div
                               className="w-fit flex items-center justify-between gap-1 p-2 pl-4 bg-neutral-100 whitespace-nowrap font-bold uppercase xl:text-base text-sm shadow-[inset_0_0_0_1px_#000000]"
                               onClick={() => setIsWeekDropdownOpen(!isWeekDropdownOpen)}
@@ -891,7 +901,7 @@ function WeeklyMatchesPage() {
                       {userDisplayNames.map((name, userIndex) => (
                         <th
                           key={userIndex}
-                          className="sticky top-0 z-50 bg-neutral-100 shadow-[-1px_0_0_#000000] h-16 align-middle px-2"
+                          className="sticky top-0 z-50 bg-neutral-100 shadow-[inset_1px_0_0_#000000] h-16 align-middle px-2"
                           style={{ willChange: 'transform' }}
                         >
                           <div
@@ -900,7 +910,7 @@ function WeeklyMatchesPage() {
                               setSelectedUser({ id: visibleUsers[userIndex].id, name })
                             }}
                           >
-                            <span className="max-w-8 flex justify-start font-light -rotate-90 leading-none whitespace-nowrap">{name}</span>
+                            <span className="max-w-8 flex justify-start font-light -rotate-90 leading-none whitespace-nowrap"><span className="inline-block px-1">{name}</span></span>
                           </div>
                         </th>
                       ))}
@@ -1020,7 +1030,7 @@ function WeeklyMatchesPage() {
                             RESULTS
                           </td>
                           {recapStats.map((stat, idx) => (
-                            <td key={stat.userId} className="text-center align-middle font-bold xl:text-base text-sm shadow-[-1px_0_0_#000000]">
+                            <td key={stat.userId} className="text-center align-middle font-bold xl:text-base text-sm shadow-[inset_1px_0_0_#000000]">
                               <span className="inline-flex items-center justify-center">
                                 {stat.percentage}%
                                 {winnerIds.includes(stat.userId) && (
@@ -1072,7 +1082,7 @@ function WeeklyMatchesPage() {
                                   }
                                   return null
                                 })()}
-                                <span className="text-black">
+                                <span className="px-3 text-black">
                                   {getTeamDisplayNameWithFavorite(game.awayTeam, game, false)}
                                 </span>
                               </div>
@@ -1146,7 +1156,7 @@ function WeeklyMatchesPage() {
                                   }
                                   return null
                                 })()}
-                                <span className="text-black">
+                                <span className="px-3 text-black">
                                   {getTeamDisplayNameWithFavorite(game.homeTeam, game, true)}
                                 </span>
                               </div>
@@ -1184,7 +1194,7 @@ function WeeklyMatchesPage() {
                             <tr key={game.id + '-' + game.date + '-livegame'}>
                               <td colSpan={1 + userDisplayNames.length} className="p-0 align-middle shadow-lg">
                                 <ScoreboardViewportFill>
-                                  <LiveGameDisplay gameId={game.id} game={game} />
+                                  <LiveGameDisplay gameId={game.id} game={game} teamBlockWidth="var(--matchup-col-width)" />
                                 </ScoreboardViewportFill>
                               </td>
                             </tr>

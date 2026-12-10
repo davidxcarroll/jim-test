@@ -12,6 +12,8 @@ import { dateHelpers } from '@/utils/date-helpers'
 interface LiveGameDisplayProps {
   gameId: string
   game?: Game
+  /** CSS width for each team block (e.g. to line up with a table column). The middle block takes the rest. */
+  teamBlockWidth?: string
 }
 
 function formatTeamRecord(team: { wins?: number; losses?: number; ties?: number }): string | null {
@@ -24,7 +26,7 @@ function formatTeamRecord(team: { wins?: number; losses?: number; ties?: number 
   return `${wins}-${losses}`
 }
 
-export function LiveGameDisplay({ gameId, game: fallbackGame }: LiveGameDisplayProps) {
+export function LiveGameDisplay({ gameId, game: fallbackGame, teamBlockWidth }: LiveGameDisplayProps) {
   const isLive = !fallbackGame || fallbackGame.status === 'live'
   const { game: liveGame, situation, loading, error } = useLiveGame({
     gameId,
@@ -111,14 +113,17 @@ export function LiveGameDisplay({ gameId, game: fallbackGame }: LiveGameDisplayP
 
 
 
+  const teamBlockClass = teamBlockWidth ? 'flex-none' : 'w-full'
+  const teamBlockSizing = teamBlockWidth ? { width: teamBlockWidth } : undefined
+
   // Main layout
   return (
     <div className="flex flex-row overflow-hidden bg-gradient-to-b from-neutral-100 via-50 via-neutral-100 to-white">
 
       {/* Away Team Block */}
       <div
-        className="w-full flex flex-row justify-end items-center gap-4 xl:px-6 xl:py-4 px-4 py-2 text-white"
-        style={{ background: awayTeamStyle.background }}
+        className={`${teamBlockClass} flex flex-row justify-end items-center gap-4 xl:px-6 xl:py-4 px-4 py-2 text-white`}
+        style={{ ...teamBlockSizing, background: awayTeamStyle.background }}
       >
         {awayRecord && (
           <span className="xl:text-base text-sm font-bold leading-none text-white">{awayRecord}</span>
@@ -134,10 +139,10 @@ export function LiveGameDisplay({ gameId, game: fallbackGame }: LiveGameDisplayP
       </div>
 
       {/* Date and Time Block */}
-      <div className="w-1/2 flex flex-row items-center justify-center lg:gap-x-8 gap-x-4 lg:px-8 px-4 leading-none">
+      <div className={`${teamBlockWidth ? 'flex-1 min-w-0' : 'w-1/2'} flex flex-row items-center justify-center lg:gap-x-8 gap-x-4 lg:px-8 px-4 font-mono leading-none`}>
 
         {isScheduled && (
-          <div className="uppercase xl:text-base text-sm font-bold text-center leading-none">
+          <div className="uppercase xl:text-base sm:text-sm text-[10px] font-bold text-center leading-tight text-balance">
             {dateHelpers.formatTimeWithTimezone(game.date)}
           </div>
         )}
@@ -186,8 +191,8 @@ export function LiveGameDisplay({ gameId, game: fallbackGame }: LiveGameDisplayP
 
       {/* Home Team Block */}
       <div
-        className="w-full flex flex-row justify-start items-center gap-4 xl:px-6 xl:py-4 px-4 py-2 text-white"
-        style={{ background: homeTeamStyle.background }}
+        className={`${teamBlockClass} flex flex-row justify-start items-center gap-4 xl:px-6 xl:py-4 px-4 py-2 text-white`}
+        style={{ ...teamBlockSizing, background: homeTeamStyle.background }}
       >
         {!isScheduled && (
           <span className="xl:text-4xl text-2xl font-bold z-20 relative">{game.homeScore}</span>

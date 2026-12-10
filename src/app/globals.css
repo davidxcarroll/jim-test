@@ -21,12 +21,15 @@ html {
   background-color: #000;
   min-width: 0;
   font-variant-emoji: text;
+  /* Stop the rubber-band bounce at the page edges (both directions) */
+  overscroll-behavior: none;
 }
 
 body {
   min-height: 100dvh;
   min-width: 0;
   font-variant-emoji: text;
+  overscroll-behavior: none;
 }
 
 a:focus-visible {

@@ -113,8 +113,9 @@ export function LiveGameDisplay({ gameId, game: fallbackGame, teamBlockWidth }: 
 
 
 
-  const teamBlockClass = teamBlockWidth ? 'flex-none' : 'w-full'
-  const teamBlockSizing = teamBlockWidth ? { width: teamBlockWidth } : undefined
+  // On phones, lock team blocks to teamBlockWidth; from sm up, use the original proportional layout
+  const teamBlockClass = teamBlockWidth ? 'flex-none w-[var(--team-block-w)] sm:flex-initial sm:w-full' : 'w-full'
+  const teamBlockSizing = teamBlockWidth ? ({ '--team-block-w': teamBlockWidth } as React.CSSProperties) : undefined
 
   // Main layout
   return (
@@ -139,7 +140,7 @@ export function LiveGameDisplay({ gameId, game: fallbackGame, teamBlockWidth }: 
       </div>
 
       {/* Date and Time Block */}
-      <div className={`${teamBlockWidth ? 'flex-1 min-w-0' : 'w-1/2'} flex flex-row items-center justify-center lg:gap-x-8 gap-x-4 lg:px-8 px-4 font-mono leading-none`}>
+      <div className={`${teamBlockWidth ? 'flex-1 min-w-0 sm:flex-initial sm:w-1/2 sm:min-w-[auto]' : 'w-1/2'} flex flex-row items-center justify-center lg:gap-x-8 gap-x-4 lg:px-8 px-4 font-mono leading-none`}>
 
         {isScheduled && (
           <div className="uppercase xl:text-base sm:text-sm text-[10px] font-bold text-center leading-tight text-balance">

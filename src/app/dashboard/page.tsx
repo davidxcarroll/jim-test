@@ -901,7 +901,7 @@ function WeeklyMatchesPage() {
                       {userDisplayNames.map((name, userIndex) => (
                         <th
                           key={userIndex}
-                          className="sticky top-0 z-50 bg-neutral-100 shadow-[inset_1px_0_0_#000000] h-16 align-middle px-2"
+                          className="sticky top-0 z-50 bg-neutral-100 shadow-[inset_1px_0_0_#000000] h-16 align-middle px-1 sm:px-2"
                           style={{ willChange: 'transform' }}
                         >
                           <div
@@ -1098,7 +1098,7 @@ function WeeklyMatchesPage() {
                               return (
                                 <td
                                   key={userIndex}
-                                  className={`shadow-[inset_1px_0_0_#000000,inset_0_-1px_0_#000000] px-0 xl:h-12 h-6 align-middle font-jim xl:text-4xl text-3xl min-w-14 ${canEdit && game.status === 'scheduled' && !saving
+                                  className={`shadow-[inset_1px_0_0_#000000,inset_0_-1px_0_#000000] px-0 xl:h-12 h-6 align-middle font-jim xl:text-4xl text-3xl min-w-11 sm:min-w-14 ${canEdit && game.status === 'scheduled' && !saving
                                     ? 'cursor-pointer hover:bg-white'
                                     : canEdit && game.status !== 'scheduled'
                                       ? 'cursor-not-allowed'
@@ -1172,7 +1172,7 @@ function WeeklyMatchesPage() {
                               return (
                                 <td
                                   key={userIndex}
-                                  className={`shadow-[inset_1px_0_0_#000000] px-0 xl:h-12 h-6 align-middle font-jim xl:text-4xl text-3xl min-w-14 ${canEdit && game.status === 'scheduled' && !saving
+                                  className={`shadow-[inset_1px_0_0_#000000] px-0 xl:h-12 h-6 align-middle font-jim xl:text-4xl text-3xl min-w-11 sm:min-w-14 ${canEdit && game.status === 'scheduled' && !saving
                                     ? 'cursor-pointer hover:bg-white'
                                     : canEdit && game.status !== 'scheduled'
                                       ? 'cursor-not-allowed'

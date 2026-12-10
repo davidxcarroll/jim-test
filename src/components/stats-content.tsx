@@ -508,7 +508,7 @@ export function StatsContent({
       )}
 
       <section className="sm:mb-4 mb-12">
-        <div className="grid xl:grid-cols-4 md:grid-cols-2 grid-cols-1 sm:gap-8 gap-4">
+        <div className="grid lg:grid-cols-3 md:grid-cols-2 grid-cols-1 sm:gap-8 gap-6">
           {mostCorrectUsers.length > 0 && (
             <div className="text-center">
               <div className="text-2xl font-bold uppercase mb-2 shadow-[0_1px_0_0_#000000] p-2 text-balance leading-none">
@@ -536,26 +536,6 @@ export function StatsContent({
                   <div className="text-base font-mono leading-none text-balance">
                     {user.weeksWon} week{user.weeksWon !== 1 ? 's' : ''}
                   </div>
-                </div>
-              ))}
-            </div>
-          )}
-
-          {superBowlPickers.length > 0 && (
-            <div className="text-center">
-              <div className="text-2xl font-bold uppercase mb-2 shadow-[0_1px_0_0_#000000] p-2 flex items-center justify-center gap-2">
-                {winnerAbbrev && (
-                  <img
-                    src={`https://a.espncdn.com/i/teamlogos/nfl/500/${winnerAbbrev.toLowerCase()}.png`}
-                    alt={winnerAbbrev}
-                    className="w-16 aspect-video object-cover"
-                  />
-                )}
-                Super Bowl pick
-              </div>
-              {superBowlPickers.map((name) => (
-                <div key={name}>
-                  <div className="font-jim text-4xl">{name}</div>
                 </div>
               ))}
             </div>
@@ -609,11 +589,31 @@ export function StatsContent({
               ))}
             </div>
           )}
+
+          {superBowlPickers.length > 0 && (
+            <div className="text-center">
+              <div className="text-2xl font-bold uppercase mb-2 shadow-[0_1px_0_0_#000000] p-2 text-balance leading-none">
+                {winnerAbbrev && (
+                  <img
+                    src={`https://a.espncdn.com/i/teamlogos/nfl/500/${winnerAbbrev.toLowerCase()}.png`}
+                    alt={winnerAbbrev}
+                    className="mx-auto block h-[1.5em] w-auto"
+                  />
+                )}
+                Super Bowl Pick
+              </div>
+              {superBowlPickers.map((name, index) => (
+                <div key={name} className={index > 0 ? 'mt-3' : ''}>
+                  <div className="-mb-1 font-jim text-4xl">{name}</div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
       <section className="mb-4">
-        <h2 className="text-2xl font-bold uppercase mb-4 text-center shadow-[0_1px_0_0_#000000] p-2">
+        <h2 className="text-2xl font-bold uppercase mt-8 mb-4 text-center shadow-[0_1px_0_0_#000000] p-2">
           <span className="leading-normal" role="img">{notoEmoji('📋')}</span><br/>Overall Leaderboard
         </h2>
         <div>

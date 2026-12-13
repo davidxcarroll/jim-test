@@ -4,6 +4,7 @@ import { collection, getDocs, doc, getDoc, setDoc, serverTimestamp } from 'fireb
 import { espnApi } from '@/lib/espn-api'
 import { getSeasonAndWeek, dateHelpers, getWeekKey } from '@/utils/date-helpers'
 import { isHiddenUser } from '@/utils/hidden-user'
+import { scoreUserWeek, markTopScores, percentageOf, hasValidScores, isGameFinished, WeekPicks } from '@/utils/week-scoring'
 
 export async function POST(request: NextRequest) {
   try {
@@ -88,7 +89,7 @@ export async function POST(request: NextRequest) {
     console.log(`🎮 Found ${weekGames.length} games for week ${weekId}`)
     
     // Debug: Check game scores and get sample user picks to compare IDs
-    const finishedGames = weekGames.filter(g => g.status === 'final' || g.status === 'post')
+    const finishedGames = weekGames.filter(isGameFinished)
     console.log(`🏁 Found ${finishedGames.length} finished games for week ${weekId}`)
     
     // Get sample user picks to compare game IDs
@@ -126,100 +127,32 @@ export async function POST(request: NextRequest) {
         // READ ONLY - getDoc is read-only, never use setDoc/updateDoc/deleteDoc on picks
         const userPicksDoc = await getDoc(doc(db, 'users', user.id, 'picks', weekId))
         const userPicks = userPicksDoc.exists() ? userPicksDoc.data() : {}
-        let correct = 0
-        let totalChecked = 0
-        let gamesWithPicks = 0
-        let gamesWithValidScores = 0
-        let underdogPicks = 0
-        let underdogCorrect = 0
-        const debugInfo: any[] = []
-        
-        // For each played game, check if user picked and if correct; track underdog picks (favorite from odds/records)
-        for (const game of weekGames) {
-          if (game.status === 'final' || game.status === 'post') {
-            totalChecked++
-            // Match pick by string or number key (Firestore and dashboard may use either)
-            const gameIdStr = String(game.id)
-            const pick = userPicks[gameIdStr]?.pickedTeam ?? (userPicks as any)[game.id]?.pickedTeam
-            if (pick) gamesWithPicks++
-            
-            // Use nullish coalescing like dashboard does (only defaults null/undefined, not 0 or empty string)
-            const homeScore = game.homeScore != null ? Number(game.homeScore) : null
-            const awayScore = game.awayScore != null ? Number(game.awayScore) : null
-            
-            // Only check correctness if we have valid scores
-            if (homeScore != null && awayScore != null && !isNaN(homeScore) && !isNaN(awayScore)) {
-              gamesWithValidScores++
-              const homeWon = homeScore > awayScore
-              const pickCorrect = (pick === 'home' && homeWon) || (pick === 'away' && !homeWon)
-              
-              // Underdog = opposite of favorite (favorite from ESPN odds or team records)
-              const favorite = game.favoriteTeam
-              const underdog = favorite === 'home' ? 'away' : favorite === 'away' ? 'home' : null
-              if (underdog !== null && pick === underdog) {
-                underdogPicks++
-                if (pickCorrect) underdogCorrect++
-              }
-              
-              // Debug first few games
-              if (debugInfo.length < 3) {
-                debugInfo.push({
-                  gameId: game.id,
-                  pick,
-                  homeScore,
-                  awayScore,
-                  homeWon,
-                  pickCorrect,
-                  correct: pickCorrect ? 1 : 0
-                })
-              }
-              
-              if (pick && pickCorrect) correct++
-            } else {
-              // Log if we have a game without valid scores
-              console.warn(`⚠️ Game ${game.id} has invalid scores: home=${game.homeScore}, away=${game.awayScore}`)
-            }
-            // If no pick, counts as incorrect (do nothing)
-          }
-        }
-        
+        const { correct, total, gamesWithPicks, underdogPicks, underdogCorrect } = scoreUserWeek(weekGames, userPicks as WeekPicks)
+        const totalChecked = finishedGames.length
+
         // Debug logging for first user
-        if (userStats.length === 0 && debugInfo.length > 0) {
-          const finishedGameIds = weekGames.filter(g => g.status === 'final' || g.status === 'post').map(g => String(g.id))
+        if (userStats.length === 0) {
           const pickGameIds = Object.keys(userPicks).filter(key => key !== 'pickedTeam' && key !== 'pickedAt')
           const matchingIds = finishedGameIds.filter(id => pickGameIds.includes(id))
-          
           console.log(`🔍 Debug for user ${user.id}:`, {
             totalPicks: pickGameIds.length,
             pickKeys: pickGameIds.slice(0, 10),
             finishedGameIds: finishedGameIds.slice(0, 10),
             matchingIds: matchingIds.slice(0, 10),
             gamesWithPicks,
-            gamesWithValidScores,
             correct,
-            sampleGames: debugInfo,
+            total,
             matchRate: `${matchingIds.length}/${finishedGameIds.length} game IDs match`
           })
         }
-        const total = weekGames.filter(g => {
-          const isFinished = g.status === 'final' || g.status === 'post'
-          if (isFinished) {
-            const homeScore = g.homeScore != null ? Number(g.homeScore) : null
-            const awayScore = g.awayScore != null ? Number(g.awayScore) : null
-            // Only count games with valid scores
-            return homeScore != null && awayScore != null && !isNaN(homeScore) && !isNaN(awayScore)
-          }
-          return false
-        }).length
-        
+
         // Only include user in this week's recap if they made at least one pick — otherwise they "missed" the week (asterisk / missing weeks on /stats).
         if (total > 0 && gamesWithPicks > 0) {
-          const percentage = Math.round((correct / total) * 100)
           userStats.push({
             userId: user.id,
             correct,
             total,
-            percentage,
+            percentage: percentageOf(correct, total),
             underdogPicks,
             underdogCorrect
           })
@@ -233,22 +166,14 @@ export async function POST(request: NextRequest) {
     }
 
     // Find top score
-    const maxCorrect = userStats.length > 0 
+    const userStatsWithTopScore = markTopScores(userStats)
+    const maxCorrect = userStats.length > 0
       ? Math.max(...userStats.map(s => s.correct))
       : 0
-    const winnerIds = userStats.filter(s => s.correct === maxCorrect && maxCorrect > 0).map(s => s.userId)
 
     // Log summary for debugging
-    const totalGames = weekGames.filter(g => {
-      const isFinished = g.status === 'final' || g.status === 'post'
-      if (isFinished) {
-        const homeScore = g.homeScore != null ? Number(g.homeScore) : null
-        const awayScore = g.awayScore != null ? Number(g.awayScore) : null
-        return homeScore != null && awayScore != null && !isNaN(homeScore) && !isNaN(awayScore)
-      }
-      return false
-    }).length
-    
+    const totalGames = finishedGames.filter(hasValidScores).length
+
     // Debug: Check a sample user's picks
     if (userStats.length > 0) {
       const sampleUser = userStats[0]
@@ -260,12 +185,6 @@ export async function POST(request: NextRequest) {
     } else {
       console.log(`📊 Week ${weekId} summary: ${userStats.length} users, ${totalGames} finished games with valid scores, top score: ${maxCorrect}`)
     }
-
-    // Add isTopScore flag to each user's stats
-    const userStatsWithTopScore = userStats.map(stat => ({
-      ...stat,
-      isTopScore: winnerIds.includes(stat.userId)
-    }))
 
     // Save to Firestore - ONLY writing to weekRecaps collection, NEVER touching user picks
     const weekRecapData = {

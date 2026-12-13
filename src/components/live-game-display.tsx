@@ -149,7 +149,7 @@ export function LiveGameDisplay({ gameId, game: fallbackGame, teamBlockWidth }: 
         )}
 
         {isFinal && (
-          <div className="uppercase xl:text-base text-sm font-bold text-center leading-none">FINAL</div>
+          <div className="uppercase xl:text-base sm:text-sm text-[10px] font-bold text-center leading-none">FINAL</div>
         )}
 
         {!isScheduled && !isFinal && (
@@ -162,7 +162,7 @@ export function LiveGameDisplay({ gameId, game: fallbackGame, teamBlockWidth }: 
               {/* Quarter Display */}
               {(situation?.quarter || game?.quarter) && (
 
-                <div className="uppercase xl:text-base text-sm font-bold text-center leading-none">
+                <div className="uppercase xl:text-base sm:text-sm text-[10px] font-bold text-center leading-none">
                   {(() => {
                     const quarter = situation?.quarter || game?.quarter
                     if (quarter === 1) return '1ST'
@@ -177,7 +177,7 @@ export function LiveGameDisplay({ gameId, game: fallbackGame, teamBlockWidth }: 
 
               {/* Time Remaining */}
               {situation?.timeRemaining && (
-                <div className="uppercase xl:text-base text-sm font-bold text-center leading-none">{situation.timeRemaining}</div>
+                <div className="uppercase xl:text-base sm:text-sm text-[10px] font-bold text-center leading-none">{situation.timeRemaining}</div>
               )}
             </div>
 

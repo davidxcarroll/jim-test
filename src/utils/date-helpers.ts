@@ -186,10 +186,12 @@ export const dateHelpers = {
   // Format timezone-aware time
   formatTimeWithTimezone(dateString: string): string {
     const date = parseISO(dateString)
-    const formatted = formatTz(date, 'h:mm a zzz', { timeZone: NFL_TIMEZONE })
+    // formatTz only applies timeZone to the zone token; the clock fields must come
+    // from a zoned date, or viewers outside Pacific see their own time labeled PST.
+    const zonedDate = utcToZonedTime(date, NFL_TIMEZONE)
+    const formatted = formatTz(zonedDate, 'h:mm a zzz', { timeZone: NFL_TIMEZONE })
     if (!/GMT|UTC/i.test(formatted)) return formatted
 
-    const zonedDate = utcToZonedTime(date, NFL_TIMEZONE)
     const tzName = new Intl.DateTimeFormat('en-US', {
       timeZone: NFL_TIMEZONE,
       timeZoneName: 'short',

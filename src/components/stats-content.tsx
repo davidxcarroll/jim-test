@@ -12,6 +12,12 @@ import { PHIL_USER } from '@/utils/phil-user'
 import { isHiddenUser } from '@/utils/hidden-user'
 import { notoEmoji } from '@/utils/noto-emoji'
 import { getFinishedWeekStats } from '@/lib/finished-week-stats'
+import {
+  aggregateSeasonStandings,
+  dedupeAndSortWeekRecaps,
+  rankStandings,
+  SeasonStanding
+} from '@/utils/season-standings'
 
 interface User {
   id: string
@@ -37,16 +43,7 @@ interface WeekRecap {
   }>
 }
 
-interface UserStats {
-  userId: string
-  userName: string
-  totalCorrect: number
-  totalGames: number
-  overallPercentage: number
-  weeksWon: number
-  weeksPlayed: number
-  weekIdsPresent?: string[]
-}
+type UserStats = SeasonStanding
 
 interface MostInTop10Movie {
   title: string
@@ -201,47 +198,7 @@ export function StatsContent({
           return true
         })
 
-      const canonicalKey = (recap: WeekRecap) => {
-        const [, weekStr] = (recap.weekId || '_').split('_')
-        if (!weekStr) return recap.weekId
-        const seasonStr = (recap.weekId || '_').split('_')[0] ?? ''
-        if (weekStr.startsWith('week-')) {
-          const n = parseInt(weekStr.replace('week-', ''), 10)
-          if (!Number.isNaN(n) && n >= 1 && n <= 18) return `${seasonStr}_week-${n}`
-        }
-        return recap.weekId
-      }
-      const dedupeMap = new Map<string, WeekRecap>()
-      filtered.forEach((recap) => {
-        const canonical = canonicalKey(recap)
-        const existing = dedupeMap.get(canonical)
-        const userCount = recap.userStats?.length ?? 0
-        const existingCount = existing?.userStats?.length ?? 0
-        if (!existing || userCount > existingCount) {
-          dedupeMap.set(canonical, recap)
-        }
-      })
-
-      const postseasonOrder: Record<string, number> = {
-        'wild-card': 1,
-        divisional: 2,
-        conference: 3,
-        'super-bowl': 4
-      }
-      const sortKey = (recap: WeekRecap) => {
-        const [, weekStr] = (recap.weekId || '_').split('_')
-        if (weekStr?.startsWith('preseason-')) {
-          return -100 + parseInt(weekStr.replace('preseason-', ''), 10)
-        }
-        if (weekStr?.startsWith('week-')) return parseInt(weekStr.replace('week-', ''), 10)
-        for (const k of ['super-bowl', 'conference', 'divisional', 'wild-card']) {
-          if (weekStr === k || weekStr?.startsWith(k + '-')) return 100 + (postseasonOrder[k] ?? 0)
-        }
-        return 0
-      }
-      let weekRecaps: WeekRecap[] = Array.from(dedupeMap.values()).sort(
-        (a, b) => sortKey(a) - sortKey(b)
-      )
+      let weekRecaps: WeekRecap[] = dedupeAndSortWeekRecaps(filtered)
 
       // Pick-doc index: used to ignore phantom weekRecap rows (users with 0/N who never picked).
       const pickWeekIdsByUser = new Map<string, Set<string>>()
@@ -282,43 +239,9 @@ export function StatsContent({
         }
       }
 
-      const statsMap = new Map<string, UserStats>()
-      users.forEach((user) => {
-        statsMap.set(user.id, {
-          userId: user.id,
-          userName: user.displayName,
-          totalCorrect: 0,
-          totalGames: 0,
-          overallPercentage: 0,
-          weeksWon: 0,
-          weeksPlayed: 0,
-          weekIdsPresent: []
-        })
-      })
-
-      weekRecaps.forEach((recap) => {
-        recap.userStats?.forEach((stat) => {
-          const userStat = statsMap.get(stat.userId)
-          if (!userStat) return
-          // Skip phantom entries written when dashboard saved 0/N for users with no picks
-          if (!pickWeekIdsByUser.get(stat.userId)?.has(recap.weekId)) return
-          userStat.totalCorrect += stat.correct
-          userStat.totalGames += stat.total
-          userStat.weeksPlayed++
-          userStat.weekIdsPresent?.push(recap.weekId)
-          if (stat.isTopScore) userStat.weeksWon++
-        })
-      })
-
-      statsMap.forEach((stat) => {
-        if (stat.totalGames > 0) {
-          stat.overallPercentage = Math.round((stat.totalCorrect / stat.totalGames) * 1000) / 10
-        }
-      })
-
-      const statsArray = Array.from(statsMap.values())
-        .filter((stat) => stat.weeksPlayed > 0)
-        .sort((a, b) => b.totalCorrect - a.totalCorrect)
+      const statsArray = aggregateSeasonStandings(weekRecaps, users, (userId, weekId) =>
+        !!pickWeekIdsByUser.get(userId)?.has(weekId)
+      )
 
       setUserStats(statsArray)
       setIncludedWeekIds(weekRecaps.map((r) => r.weekId))
@@ -497,14 +420,7 @@ export function StatsContent({
     )
   }
 
-  const userStatsWithRanks: Array<UserStats & { rank: number }> = []
-  let currentRank = 1
-  userStats.forEach((stat, index) => {
-    if (index > 0 && stat.totalCorrect !== userStats[index - 1].totalCorrect) {
-      currentRank = index + 1
-    }
-    userStatsWithRanks.push({ ...stat, rank: currentRank })
-  })
+  const userStatsWithRanks = rankStandings(userStats)
 
   const maxCorrect = userStats.length > 0 ? userStats[0].totalCorrect : 0
   const mostCorrectUsers = userStats.filter((stat) => stat.totalCorrect === maxCorrect)

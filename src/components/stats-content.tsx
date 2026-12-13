@@ -537,8 +537,7 @@ export function StatsContent({
                 <div key={entry.userId} className={index > 0 ? 'mt-3' : ''}>
                   <div className="-mb-1 font-jim text-4xl">{entry.userName}</div>
                   <div className="text-base font-mono leading-none text-balance">
-                    {entry.weeks} week{entry.weeks !== 1 ? 's' : ''}
-                    {` (${entry.picks} solo pick${entry.picks !== 1 ? 's' : ''})`}
+                    Only one to pick a winner in {entry.picks} game{entry.picks !== 1 ? 's' : ''}
                   </div>
                 </div>
               ))}

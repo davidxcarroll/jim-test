@@ -10,6 +10,7 @@ import { PHIL_USER, isPhil } from '@/utils/phil-user'
 import { getTeamByAbbreviation } from '@/utils/team-utils'
 import { getActiveSuperBowlSeasonYear, getSuperBowlPickForSeason } from '@/utils/super-bowl-picks'
 import { Team } from '@/types/nfl'
+import { isGameFinished, isPickCorrect } from '@/utils/week-scoring'
 
 /**
  * Data for the user stats modal, as React Query queries.
@@ -50,14 +51,14 @@ export interface MoviePoster {
   position: number
 }
 
-interface RecapStat {
+export interface RecapStat {
   userId: string
   correct: number
   total: number
   isTopScore: boolean
 }
 
-interface SharedSeasonData {
+export interface SharedSeasonData {
   usersById: Record<string, any>
   /** Users who appear on leaderboards: have a display name and aren't hidden. */
   eligibleIds: string[]
@@ -223,7 +224,7 @@ function processMovies(movies: any[]): ProcessedMovie[] {
     .filter((m) => m.title !== '')
 }
 
-type WeeklyStats = Record<string, { correct: number; total: number; isTopScore: boolean }>
+export type WeeklyStats = Record<string, { correct: number; total: number; isTopScore: boolean }>
 
 /**
  * Past weeks of this season the user has picks for, read from week recaps.
@@ -314,13 +315,12 @@ async function scoreWeekFromEspn(
     }
 
     const games = await espnApi.getGamesForDateRange(range.startDate, range.endDate)
-    const played = games.filter((g) => g.status === 'final' || g.status === 'post')
+    const played = games.filter(isGameFinished)
     let correct = 0
     played.forEach((game) => {
       const pick = weekData[game.id]?.pickedTeam
       if (!pick) return
-      const homeWon = (Number(game.homeScore) || 0) > (Number(game.awayScore) || 0)
-      if ((pick === 'home' && homeWon) || (pick === 'away' && !homeWon)) correct++
+      if (isPickCorrect(pick, Number(game.homeScore) || 0, Number(game.awayScore) || 0)) correct++
     })
     // Top score would need every user's picks, so it isn't known here.
     return { correct, total: played.length, isTopScore: false }
@@ -330,7 +330,7 @@ async function scoreWeekFromEspn(
   }
 }
 
-function toWeeklyRows(weeklyStats: WeeklyStats): UserStats['weekly'] {
+export function toWeeklyRows(weeklyStats: WeeklyStats): UserStats['weekly'] {
   return Object.entries(weeklyStats)
     .map(([weekId, s]) => {
       const weekStr = weekId.split('_')[1] || ''
@@ -364,7 +364,7 @@ function toWeeklyRows(weeklyStats: WeeklyStats): UserStats['weekly'] {
  * over this season's past regular and postseason weeks plus the current week
  * once all its games are final. Null when the user isn't ranked.
  */
-function computeOverallRank(
+export function computeOverallRank(
   userId: string,
   season: number,
   weekId: string,

@@ -4,6 +4,7 @@ import { collection, getDocs, doc, getDoc, setDoc, serverTimestamp } from 'fireb
 import { espnApi } from '@/lib/espn-api'
 import { getSeasonAndWeek, dateHelpers, getWeekKey } from '@/utils/date-helpers'
 import { isHiddenUser } from '@/utils/hidden-user'
+import { countLoneWolfPicks } from '@/utils/lone-wolf'
 import { scoreUserWeek, markTopScores, percentageOf, hasValidScores, isGameFinished, WeekPicks } from '@/utils/week-scoring'
 
 export async function POST(request: NextRequest) {
@@ -122,6 +123,7 @@ export async function POST(request: NextRequest) {
     // ⚠️ CRITICAL: We ONLY READ user picks here - NEVER modify them
     // User picks are sacred and must never be changed by automated processes
     const userStats = []
+    const picksByUser: Record<string, WeekPicks> = {}
     for (const user of users) {
       try {
         // READ ONLY - getDoc is read-only, never use setDoc/updateDoc/deleteDoc on picks
@@ -148,6 +150,7 @@ export async function POST(request: NextRequest) {
 
         // Only include user in this week's recap if they made at least one pick — otherwise they "missed" the week (asterisk / missing weeks on /stats).
         if (total > 0 && gamesWithPicks > 0) {
+          picksByUser[user.id] = userPicks as WeekPicks
           userStats.push({
             userId: user.id,
             correct,
@@ -166,7 +169,10 @@ export async function POST(request: NextRequest) {
     }
 
     // Find top score
-    const userStatsWithTopScore = markTopScores(userStats)
+    const loneWolfByUser = countLoneWolfPicks(weekGames, picksByUser)
+    const userStatsWithTopScore = markTopScores(
+      userStats.map(stat => ({ ...stat, loneWolfCorrect: loneWolfByUser[stat.userId] ?? 0 }))
+    )
     const maxCorrect = userStats.length > 0
       ? Math.max(...userStats.map(s => s.correct))
       : 0

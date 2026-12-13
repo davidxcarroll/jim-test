@@ -39,8 +39,8 @@ describe('getFinishedWeekStats', () => {
     picksByUser.bob = { '1': { pickedTeam: 'away' }, '2': { pickedTeam: 'away' } }
     const stats = await getFinishedWeekStats('2025_week-1', start, end, ['ann', 'bob'])
     expect(stats).toEqual([
-      { userId: 'ann', correct: 2, total: 2, percentage: 100, underdogPicks: 1, underdogCorrect: 1, isTopScore: true },
-      { userId: 'bob', correct: 1, total: 2, percentage: 50, underdogPicks: 0, underdogCorrect: 0, isTopScore: false },
+      { userId: 'ann', correct: 2, total: 2, percentage: 100, underdogPicks: 1, underdogCorrect: 1, loneWolfCorrect: 1, isTopScore: true },
+      { userId: 'bob', correct: 1, total: 2, percentage: 50, underdogPicks: 0, underdogCorrect: 0, loneWolfCorrect: 0, isTopScore: false },
     ])
   })
 

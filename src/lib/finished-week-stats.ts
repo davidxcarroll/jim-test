@@ -1,5 +1,6 @@
 import { doc, getDoc } from 'firebase/firestore'
 import { db } from '@/lib/firebase'
+import { countLoneWolfPicks } from '@/utils/lone-wolf'
 import { isGameFinished, markTopScores, percentageOf, scoreUserWeek, WeekPicks } from '@/utils/week-scoring'
 
 export interface FinishedWeekUserStat {
@@ -9,6 +10,7 @@ export interface FinishedWeekUserStat {
   percentage: number
   underdogPicks: number
   underdogCorrect: number
+  loneWolfCorrect: number
   isTopScore: boolean
 }
 
@@ -38,6 +40,7 @@ export async function getFinishedWeekStats(
   const finished = games.filter(isGameFinished)
   if (games.length === 0 || finished.length !== games.length) return null
 
+  const picksByUser: Record<string, WeekPicks> = {}
   const results = await Promise.all(
     userIds.map(async (userId): Promise<FinishedWeekUserStat | null> => {
       const pickDoc = await getDoc(doc(firestore, 'users', userId, 'picks', weekId))
@@ -47,6 +50,7 @@ export async function getFinishedWeekStats(
         pickDoc.data() as WeekPicks
       )
       if (gamesWithPicks === 0) return null
+      picksByUser[userId] = pickDoc.data() as WeekPicks
       return {
         userId,
         correct,
@@ -54,11 +58,16 @@ export async function getFinishedWeekStats(
         percentage: percentageOf(correct, total),
         underdogPicks,
         underdogCorrect,
+        loneWolfCorrect: 0,
         isTopScore: false,
       }
     })
   )
 
   const stats = markTopScores(results.filter((s): s is FinishedWeekUserStat => s !== null))
+  const loneWolfByUser = countLoneWolfPicks(finished, picksByUser)
+  stats.forEach((s) => {
+    s.loneWolfCorrect = loneWolfByUser[s.userId] ?? 0
+  })
   return stats
 }

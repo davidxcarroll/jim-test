@@ -40,8 +40,8 @@ describe('computeOverallRank', () => {
   it('adds the finished current week from live scores', () => {
     const data = shared({ '2025_week-1': [stat('ann', 10), stat('bob', 9)] })
     const live = [
-      { ...stat('ann', 5), percentage: 31, underdogPicks: 0, underdogCorrect: 0 },
-      { ...stat('bob', 8), percentage: 50, underdogPicks: 0, underdogCorrect: 0 },
+      { ...stat('ann', 5), percentage: 31, underdogPicks: 0, underdogCorrect: 0, loneWolfCorrect: 0 },
+      { ...stat('bob', 8), percentage: 50, underdogPicks: 0, underdogCorrect: 0, loneWolfCorrect: 0 },
     ]
     expect(computeOverallRank('bob', 2025, currentWeekId, data, live)).toBe(1)
   })

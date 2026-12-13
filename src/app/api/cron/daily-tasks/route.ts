@@ -16,6 +16,7 @@ import { espnApi } from '@/lib/espn-api'
 import { assertCronAuthorized } from '@/lib/api-auth'
 import { resolveRecapSeasonContext } from '@/utils/recap-season'
 import { isHiddenUser } from '@/utils/hidden-user'
+import { countLoneWolfPicks } from '@/utils/lone-wolf'
 
 export async function GET(request: NextRequest) {
   return POST(request)
@@ -207,6 +208,7 @@ export async function POST(request: NextRequest) {
           }
 
           const userStats = []
+          const picksByUser: Record<string, any> = {}
           for (const user of users) {
             try {
               const userPicksDoc = await getDoc(doc(db, 'users', user.id, 'picks', weekId))
@@ -236,6 +238,7 @@ export async function POST(request: NextRequest) {
 
               const total = finishedGames.length
               if (total > 0 && gamesWithPicks > 0) {
+                picksByUser[user.id] = userPicks
                 const percentage = Math.round((correct / total) * 100)
                 userStats.push({
                   userId: user.id,
@@ -254,8 +257,10 @@ export async function POST(request: NextRequest) {
           const maxCorrect = Math.max(...userStats.map(s => s.correct), 0)
           const winnerIds = userStats.filter(s => s.correct === maxCorrect && maxCorrect > 0).map(s => s.userId)
 
+          const loneWolfByUser = countLoneWolfPicks(weekGames, picksByUser)
           const userStatsWithTopScore = userStats.map(stat => ({
             ...stat,
+            loneWolfCorrect: loneWolfByUser[stat.userId] ?? 0,
             isTopScore: winnerIds.includes(stat.userId)
           }))
 

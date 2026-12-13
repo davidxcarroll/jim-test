@@ -5,8 +5,26 @@ import { Navigation } from '@/components/navigation'
 import { db } from '@/lib/firebase'
 import { collection, getDocs, doc, getDoc } from 'firebase/firestore'
 import { espnApi } from '@/lib/espn-api'
+import { useAuthStore } from '@/store/auth-store'
+import { isAdminUser } from '@/utils/admin-user'
 
 export default function WeekRecapDebugPage() {
+  const { user, loading } = useAuthStore()
+
+  if (loading) return null
+
+  if (!isAdminUser(user?.uid)) {
+    return (
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="px-2 text-2xl font-chakra uppercase font-bold bg-black text-white">Not found</div>
+      </div>
+    )
+  }
+
+  return <WeekRecapDebugTool />
+}
+
+function WeekRecapDebugTool() {
   const [weekIdInput, setWeekIdInput] = useState('2025_week-13')
   const [loading, setLoading] = useState(false)
   const [results, setResults] = useState<any>(null)

@@ -27,6 +27,7 @@ import { OffSeasonContent } from '@/components/off-season-content'
 import { ClipboardFooter } from '@/components/clipboard-footer'
 import { isWeekComplete, shouldWaitUntilNextMorning, getWeekKey, getRoundDisplayName, getSelectableWeeks, getPickableWeek, getFirstRegularSeasonWeek, isPreseasonVisibleInApp } from '@/utils/date-helpers'
 import { useCurrentWeek } from '@/hooks/use-current-week'
+import { countLoneWolfPicks } from '@/utils/lone-wolf'
 
 const NUM_WEEKS = 5
 
@@ -998,6 +999,7 @@ function WeeklyMatchesPage() {
                             const percentage = total > 0 ? Math.round((correct / total) * 100) : 0
                             return [{ userId: user.id, correct, total, percentage, underdogPicks, underdogCorrect }]
                           })
+                          const loneWolfByUser = countLoneWolfPicks(playedGames, picksByUser)
                           const globalMaxCorrect = Math.max(...allUserStats.map(s => s.correct), 0)
                           const globalWinnerIds = allUserStats.filter(s => s.correct === globalMaxCorrect && globalMaxCorrect > 0).map(s => s.userId)
                           const weekRecapData = {
@@ -1012,6 +1014,7 @@ function WeeklyMatchesPage() {
                               percentage: stat.percentage,
                               underdogPicks: stat.underdogPicks,
                               underdogCorrect: stat.underdogCorrect,
+                              loneWolfCorrect: loneWolfByUser[stat.userId] ?? 0,
                               isTopScore: globalWinnerIds.includes(stat.userId)
                             }))
                           }

@@ -6,6 +6,7 @@ import { getWeekKey } from '@/utils/date-helpers'
 import { assertCronAuthorized } from '@/lib/api-auth'
 import { resolveRecapSeasonContext } from '@/utils/recap-season'
 import { isHiddenUser } from '@/utils/hidden-user'
+import { countLoneWolfPicks } from '@/utils/lone-wolf'
 
 export async function POST(request: NextRequest) {
   const authError = assertCronAuthorized(request)
@@ -73,6 +74,7 @@ export async function POST(request: NextRequest) {
         // ⚠️ CRITICAL: We ONLY READ user picks here - NEVER modify them
         // User picks are sacred and must never be changed by automated processes
         const userStats = []
+        const picksByUser: Record<string, any> = {}
         for (const user of users) {
           try {
             // READ ONLY - getDoc is read-only, never use setDoc/updateDoc/deleteDoc on picks
@@ -104,6 +106,7 @@ export async function POST(request: NextRequest) {
 
             const total = finishedGames.length
             if (total > 0 && gamesWithPicks > 0) {
+              picksByUser[user.id] = userPicks
               const percentage = Math.round((correct / total) * 100)
               userStats.push({
                 userId: user.id,
@@ -124,8 +127,10 @@ export async function POST(request: NextRequest) {
         const winnerIds = userStats.filter(s => s.correct === maxCorrect && maxCorrect > 0).map(s => s.userId)
 
         // Add isTopScore flag to each user's stats
+        const loneWolfByUser = countLoneWolfPicks(weekGames, picksByUser)
         const userStatsWithTopScore = userStats.map(stat => ({
           ...stat,
+          loneWolfCorrect: loneWolfByUser[stat.userId] ?? 0,
           isTopScore: winnerIds.includes(stat.userId)
         }))
 

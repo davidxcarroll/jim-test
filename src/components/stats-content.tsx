@@ -33,6 +33,7 @@ interface WeekRecap {
     isTopScore: boolean
     underdogPicks?: number
     underdogCorrect?: number
+    loneWolfCorrect?: number
   }>
 }
 
@@ -57,6 +58,13 @@ interface UnderdogHeroUser {
   userName: string
   underdogPicks: number
   underdogCorrect: number
+}
+
+interface LoneWolfUser {
+  userId: string
+  userName: string
+  weeks: number
+  picks: number
 }
 
 interface BestSingleWeekEntry {
@@ -105,6 +113,7 @@ export function StatsContent({
   const [superBowlPickers, setSuperBowlPickers] = useState<string[]>([])
   const [winnerAbbrev, setWinnerAbbrev] = useState<string | null>(null)
   const [underdogHeroUsers, setUnderdogHeroUsers] = useState<UnderdogHeroUser[]>([])
+  const [loneWolfUsers, setLoneWolfUsers] = useState<LoneWolfUser[]>([])
   const [bestSingleWeekEntries, setBestSingleWeekEntries] = useState<BestSingleWeekEntry[]>([])
   const [error, setError] = useState<string | null>(null)
   const [effectiveSeason, setEffectiveSeason] = useState<number | null>(null)
@@ -378,6 +387,35 @@ export function StatsContent({
           : []
       )
 
+      // Lone Wolf: most weeks where they were the only one to pick a game's winner
+      const loneWolfByUser = new Map<string, { weeks: number; picks: number }>()
+      weekRecaps.forEach((recap) => {
+        recap.userStats?.forEach((stat) => {
+          if (!pickWeekIdsByUser.get(stat.userId)?.has(recap.weekId)) return
+          const picks = stat.loneWolfCorrect ?? 0
+          if (picks <= 0) return
+          const existing = loneWolfByUser.get(stat.userId) ?? { weeks: 0, picks: 0 }
+          existing.weeks += 1
+          existing.picks += picks
+          loneWolfByUser.set(stat.userId, existing)
+        })
+      })
+      const maxLoneWolfWeeks =
+        loneWolfByUser.size > 0
+          ? Math.max(...Array.from(loneWolfByUser.values()).map((v) => v.weeks))
+          : 0
+      setLoneWolfUsers(
+        Array.from(loneWolfByUser.entries())
+          .filter(([, v]) => v.weeks === maxLoneWolfWeeks && maxLoneWolfWeeks > 0)
+          .map(([userId, v]) => ({
+            userId,
+            userName: users.find((x) => x.id === userId)?.displayName ?? 'Unknown',
+            weeks: v.weeks,
+            picks: v.picks
+          }))
+          .filter((e) => e.userName !== 'Unknown')
+      )
+
       let bestSingleWeekCorrect = 0
       weekRecaps.forEach((recap) => {
         recap.userStats?.forEach((stat) => {
@@ -568,6 +606,23 @@ export function StatsContent({
                   <div className="text-base font-mono leading-none text-balance">
                     {entry.underdogPicks} underdog pick{entry.underdogPicks !== 1 ? 's' : ''}
                     {entry.underdogCorrect > 0 && ` (${entry.underdogCorrect} correct)`}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {loneWolfUsers.length > 0 && (
+            <div className="text-center">
+              <div className="text-2xl font-bold uppercase mb-2 shadow-[0_1px_0_0_#000000] p-2 text-balance leading-none">
+                <span className="leading-normal" role="img">{notoEmoji('🐺')}</span><br/> Lone Wolf
+              </div>
+              {loneWolfUsers.map((entry, index) => (
+                <div key={entry.userId} className={index > 0 ? 'mt-3' : ''}>
+                  <div className="-mb-1 font-jim text-4xl">{entry.userName}</div>
+                  <div className="text-base font-mono leading-none text-balance">
+                    {entry.weeks} week{entry.weeks !== 1 ? 's' : ''}
+                    {` (${entry.picks} solo pick${entry.picks !== 1 ? 's' : ''})`}
                   </div>
                 </div>
               ))}

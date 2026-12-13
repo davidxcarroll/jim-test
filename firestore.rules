@@ -1,0 +1,91 @@
+rules_version = '2';
+
+// PROPOSED rules for review. Not deployed yet.
+//
+// These rules are written to match how the app talks to Firestore today, so
+// they can be deployed without breaking anything. That means a few paths
+// still have to stay open, because the API routes and Vercel crons use the
+// browser Firebase SDK on the server with no signed-in user. Those paths are
+// marked "OPEN: server writes" below. Closing them needs the API routes to
+// move to the Firebase Admin SDK, which bypasses rules. See
+// FIRESTORE_RULES.md for details.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Keep in sync with src/utils/admin-user.ts
+    function isAdmin() {
+      return request.auth != null
+        && request.auth.uid == 'OjSKut9nGSVTKoBLB4RcjZ8VEgh2';
+    }
+
+    function isSelf(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    // A profile someone created under their own account (users/{id}.ownerUid).
+    function ownsProfile(userId) {
+      return request.auth != null
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && get(/databases/$(database)/documents/users/$(userId)).data.get('ownerUid', null) == request.auth.uid;
+    }
+
+    function canEditUser(userId) {
+      return isSelf(userId) || ownsProfile(userId) || isAdmin();
+    }
+
+    // Phil is the bot user. His doc and picks are written by the
+    // generate-phil-picks cron and by the dashboard.
+    function isPhil(userId) {
+      return userId == 'phil-hardcoded';
+    }
+
+    match /users/{userId} {
+      // Public read: the crons read every user with no signed-in user.
+      allow read: if true;
+
+      allow create: if isSelf(userId)
+        || (request.auth != null && request.resource.data.get('ownerUid', null) == request.auth.uid)
+        || isAdmin()
+        || isPhil(userId);
+
+      // Nobody but the admin can hand a profile to someone else.
+      allow update: if (canEditUser(userId)
+          && request.resource.data.get('ownerUid', null) == resource.data.get('ownerUid', null))
+        || isAdmin();
+
+      allow delete: if isAdmin();
+
+      match /picks/{weekId} {
+        allow read: if true;
+        // OPEN for Phil only: server writes (generate-phil-picks cron).
+        allow write: if canEditUser(userId) || isPhil(userId);
+      }
+
+      match /settings/{settingId} {
+        allow read: if true;
+        // OPEN: server writes. /api/clipboard-visibility/add-new-user adds
+        // each new user to everyone's clipboard-visibility doc.
+        allow write: if true;
+      }
+    }
+
+    match /weekRecaps/{weekId} {
+      allow read: if true;
+      // OPEN: server writes (daily-tasks and week-recap crons, plus the
+      // dashboard recalculating a recap in the browser).
+      allow write: if true;
+    }
+
+    match /teamColorMappings/{docId} {
+      allow read: if true;
+      // OPEN: server writes (/api/team-colors/init).
+      allow write: if true;
+    }
+
+    // Everything else is closed.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
